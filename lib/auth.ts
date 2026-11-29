@@ -5,17 +5,44 @@ const client = new MongoClient(process.env.BETTER_AUTH_DB_URI as string);
 const db = client.db('wedplandb');
 
 export const auth = betterAuth({
-    emailAndPassword: { 
-    enabled: true, 
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 6,
   },
-   user: {
-       additionalFields: {
-          role: {
-              type: ['customer', 'vendor', 'admin'],
-              input: false
-            } 
-        }
+  user: {
+    additionalFields: {
+      role: {
+        type: ["customer", "vendor", "admin"],
+        defaultValue: "customer",
+        input: true,
+      },
+      businessName: {
+        type: "string",
+        required: false,
+        input: true,
+      },
     },
+  },
+  databaseHooks: {
+    user: {
+      create: {
+        before: async (user) => {
+          const allowedRole = user.role === "vendor" ? "vendor" : "customer";
+          const trimmedBusinessName =
+            allowedRole === "vendor" && typeof user.businessName === "string"
+              ? user.businessName.trim() || undefined
+              : undefined;
+          return {
+            data: {
+              ...user,
+              role: allowedRole,
+              businessName: trimmedBusinessName,
+            },
+          };
+        },
+      },
+    },
+  },
   socialProviders: {
         google: { 
             clientId: process.env.GOOGLE_CLIENT_ID as string, 

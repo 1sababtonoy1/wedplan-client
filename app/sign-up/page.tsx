@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { Heart, Lock, Mail, User, Loader2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { signUp } from "@/lib/auth-client"
+import { authClient } from "@/lib/auth-client"
 
 export default function SignUpPage() {
   const router = useRouter()
@@ -15,28 +15,39 @@ export default function SignUpPage() {
   const [loading, setLoading] = React.useState(false)
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    // Must run before any await, or the browser reloads the page
     e.preventDefault()
     setErrorMsg(null)
+
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      setErrorMsg("Please enter your name.")
+      return
+    }
+
     setLoading(true)
 
     try {
-      const res = await signUp.email({
-        name,
-        email,
+      const { error } = await authClient.signUp.email({
+        name: trimmedName,
+        email: email.trim(),
         password,
+        callbackURL: "/",
       })
 
-      if (res.error) {
-        setErrorMsg(res.error.message || "Failed to create account.")
-      } else {
-        router.push("/")
-        router.refresh()
+      if (error) {
+        setErrorMsg(error.message || "Failed to create account.")
+        setLoading(false)
+        return
       }
+
+      // Keep the button disabled while navigating to prevent a second submit
+      router.push("/")
+      router.refresh()
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "An unexpected error occurred during sign up."
       setErrorMsg(msg)
-    } finally {
       setLoading(false)
     }
   }
@@ -57,19 +68,22 @@ export default function SignUpPage() {
         </div>
 
         {errorMsg && (
-          <div className="rounded-lg bg-destructive/10 p-3 text-xs text-destructive border border-destructive/20">
+          <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-xs text-destructive border border-destructive/20">
             {errorMsg}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-foreground mb-1.5">
+            <label htmlFor="name" className="block text-xs font-medium text-foreground mb-1.5">
               Full name
             </label>
             <div className="relative">
               <User className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
               <input
+                id="name"
+                name="name"
+                autoComplete="name"
                 type="text"
                 required
                 value={name}
@@ -81,12 +95,15 @@ export default function SignUpPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-foreground mb-1.5">
+            <label htmlFor="email" className="block text-xs font-medium text-foreground mb-1.5">
               Email address
             </label>
             <div className="relative">
               <Mail className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
               <input
+                id="email"
+                name="email"
+                autoComplete="email"
                 type="email"
                 required
                 value={email}
@@ -98,15 +115,19 @@ export default function SignUpPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-foreground mb-1.5">
+            <label htmlFor="password" className="block text-xs font-medium text-foreground mb-1.5">
               Password
             </label>
             <div className="relative">
               <Lock className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
               <input
+                id="password"
+                name="password"
+                autoComplete="new-password"
                 type="password"
                 required
                 minLength={8}
+                maxLength={128}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="At least 8 characters"

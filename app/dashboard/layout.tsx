@@ -5,8 +5,8 @@ const DashboardLayout = ({ children }: { children: React.ReactNode }) => {
     return (
     <SidebarProvider>
       <DashboardSidebar />
-      <main>
-        <SidebarTrigger />
+      <main className="flex-1 p-4 sm:p-6 lg:p-8">
+        <SidebarTrigger className="mb-4" />
         {children}
       </main>
     </SidebarProvider>

@@ -61,6 +61,12 @@ export function Navbar() {
 
   const user = session?.user
   const isAuthenticated = !!user
+  const dashboardHref =
+    user?.role === "vendor"
+      ? "/dashboard/vendor"
+      : user?.role === "admin"
+      ? "/dashboard/admin"
+      : "/dashboard/customer"
 
   // Compute initials directly
   let userInitials = "WP"
@@ -201,7 +207,7 @@ export function Navbar() {
                 <DropdownMenuGroup>
                   <DropdownMenuItem
                     className="cursor-pointer gap-2.5 py-2 px-2.5 text-foreground font-medium rounded-lg hover:bg-accent focus:bg-accent"
-                    onClick={() => router.push("/dashboard")}
+                    onClick={() => router.push(dashboardHref)}
                   >
                     <LayoutDashboard className="size-4 text-muted-foreground" />
                     <span>Dashboard</span>
@@ -337,7 +343,7 @@ export function Navbar() {
 
               <div className="space-y-1 pt-1">
                 <Link
-                  href="/dashboard"
+                  href={dashboardHref}
                   onClick={() => setMobileMenuOpen(false)}
                   className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-foreground hover:bg-muted/60 transition-colors"
                 >

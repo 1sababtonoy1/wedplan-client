@@ -20,6 +20,8 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
+import { useSession } from "@/lib/auth-client"
+import { createJob, type JobFormData } from "@/lib/actions/jobs"
 
 const SERVICE_CATEGORIES = [
   "Photography & Videography",
@@ -34,6 +36,7 @@ const SERVICE_CATEGORIES = [
 const MAX_IMAGES = 6
 
 export default function AddServicePage() {
+  const { data: session } = useSession()
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
   const [name, setName] = React.useState("")
@@ -108,14 +111,9 @@ export default function AddServicePage() {
       return
     }
 
-    if (images.length === 0) {
-      setErrorMsg("Please upload at least one service image.")
-      return
-    }
-
     setSubmitting(true)
 
-    const serviceData = {
+    const serviceData: JobFormData = {
       name: name.trim(),
       category,
       price: Number(price),
@@ -123,21 +121,32 @@ export default function AddServicePage() {
       description: description.trim(),
       images,
       status: "pending",
+      isActive: true,
+      vendorId: session?.user?.id,
+      vendorEmail: session?.user?.email,
+      vendorName: session?.user?.name,
     }
 
-    // Simple placeholder submission until services API is connected
-    console.log("New service data:", serviceData)
-    setSuccessMsg(
-      `"${serviceData.name}" submitted! Status is set to Pending until reviewed by an admin.`
-    )
+    try {
+      await createJob(serviceData)
 
-    setName("")
-    setCategory(SERVICE_CATEGORIES[0])
-    setPrice("")
-    setLocation("")
-    setDescription("")
-    setImages([])
-    setSubmitting(false)
+      setSuccessMsg(
+        `"${serviceData.name}" submitted! Status is set to Pending until reviewed by an admin.`
+      )
+
+      setName("")
+      setCategory(SERVICE_CATEGORIES[0])
+      setPrice("")
+      setLocation("")
+      setDescription("")
+      setImages([])
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Failed to submit service."
+      setErrorMsg(msg)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   return (
@@ -253,7 +262,7 @@ export default function AddServicePage() {
 
             <div className="space-y-2">
               <Label>
-                Service Images (Up to {MAX_IMAGES} files, uploaded to ImgBB)
+                Service Images (Optional, up to {MAX_IMAGES} files, uploaded to ImgBB)
               </Label>
 
               <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/20 px-4 py-6 text-center">

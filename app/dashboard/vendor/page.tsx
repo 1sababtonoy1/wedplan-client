@@ -10,6 +10,9 @@ import {
   Crown,
   PlusCircle,
 } from "lucide-react"
+import { useSession } from "@/lib/auth-client"
+import { getVendorBookings, type BookingRecord } from "@/lib/actions/bookings"
+import { getJobs, type JobRecord } from "@/lib/actions/jobs"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -19,34 +22,85 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 
-const STATS = [
-  {
-    label: "Total Services",
-    value: 0,
-    icon: Briefcase,
-    iconBg: "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300",
-  },
-  {
-    label: "Approved & Active",
-    value: 0,
-    icon: CheckCircle2,
-    iconBg: "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-300",
-  },
-  {
-    label: "Pending Requests",
-    value: 0,
-    icon: Clock,
-    iconBg: "bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-300",
-  },
-  {
-    label: "Accepted Bookings",
-    value: 0,
-    icon: Calendar,
-    iconBg: "bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300",
-  },
-]
-
 export default function VendorDashboardPage() {
+  const { data: session, isPending: sessionLoading } = useSession()
+  const vendorEmail = session?.user?.email
+  const vendorId = session?.user?.id
+
+  const [services, setServices] = React.useState<JobRecord[]>([])
+  const [bookings, setBookings] = React.useState<BookingRecord[]>([])
+
+  React.useEffect(() => {
+    if (sessionLoading || (!vendorEmail && !vendorId)) return
+
+    let active = true
+    const loadOverview = async () => {
+      try {
+        const [jobsData, bookingsData] = await Promise.all([
+          vendorEmail ? getJobs(vendorEmail) : Promise.resolve([]),
+          getVendorBookings(vendorEmail || "", vendorId),
+        ])
+        if (!active) return
+        const vendorServices = vendorEmail
+          ? jobsData.filter(
+              (item) => !item.vendorEmail || item.vendorEmail === vendorEmail
+            )
+          : jobsData
+        setServices(vendorServices)
+        setBookings(bookingsData)
+      } catch {
+        // Keep zero counts on failure
+      }
+    }
+
+    loadOverview()
+    return () => {
+      active = false
+    }
+  }, [sessionLoading, vendorEmail, vendorId])
+
+  const totalServicesCount = services.length
+  const approvedActiveCount = services.filter(
+    (s) => (s.status || "").toLowerCase() === "approved" && s.isActive !== false
+  ).length
+  const pendingRequestsCount = bookings.filter(
+    (b) => (b.status || "").toLowerCase() === "pending"
+  ).length
+  const acceptedBookingsCount = bookings.filter(
+    (b) => (b.status || "").toLowerCase() === "accepted"
+  ).length
+
+  const stats = [
+    {
+      label: "Total Services",
+      value: totalServicesCount,
+      icon: Briefcase,
+      iconBg:
+        "bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300",
+    },
+    {
+      label: "Approved & Active",
+      value: approvedActiveCount,
+      icon: CheckCircle2,
+      iconBg:
+        "bg-emerald-50 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-300",
+    },
+    {
+      label: "Pending Requests",
+      value: pendingRequestsCount,
+      icon: Clock,
+      iconBg:
+        "bg-amber-50 text-amber-600 dark:bg-amber-950/50 dark:text-amber-300",
+    },
+    {
+      label: "Accepted Bookings",
+      value: acceptedBookingsCount,
+      icon: Calendar,
+      iconBg:
+        "bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-300",
+    },
+  ]
+
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div>
@@ -60,7 +114,7 @@ export default function VendorDashboardPage() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {STATS.map((stat) => {
+        {stats.map((stat) => {
           const Icon = stat.icon
           return (
             <Card key={stat.label}>

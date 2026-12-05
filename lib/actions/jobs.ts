@@ -47,9 +47,11 @@ export const createJob = async (data: JobFormData) => {
   const result = await response.json().catch(() => null)
 
   if (!response.ok) {
-    throw new Error(
+    const err = new Error(
       result?.message || result?.error || "Failed to save service to database."
-    )
+    ) as Error & { upgradeRequired?: boolean }
+    if (result?.upgradeRequired) err.upgradeRequired = true
+    throw err
   }
 
   return result

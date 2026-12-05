@@ -1,5 +1,13 @@
 import { NextResponse } from "next/server"
 import { getDb } from "@/lib/db"
+import { FREE_PLAN_SERVICE_LIMIT } from "@/lib/stripe"
+import {
+  canPublishActiveService,
+  countVendorActiveServices,
+  getServerSession,
+  isVendorPremiumActive,
+  syncVendorSubscriptionExpiry,
+} from "@/lib/subscription-db"
 
 function escapeRegex(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -112,6 +120,14 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(request.headers)
+    if (session?.user && session.user.role !== "vendor" && session.user.role !== "admin") {
+      return NextResponse.json(
+        { error: "Only vendors can publish wedding services." },
+        { status: 403 }
+      )
+    }
+
     const body = await request.json()
 
     const name = typeof body?.name === "string" ? body.name.trim() : ""
@@ -134,6 +150,37 @@ export async function POST(request: Request) {
       ? body.images.filter((url: unknown): url is string => typeof url === "string")
       : []
 
+    const vendorId = session?.user?.id || (body?.vendorId ? String(body.vendorId) : "")
+    const vendorEmail =
+      session?.user?.email || (body?.vendorEmail ? String(body.vendorEmail) : "")
+    const vendorName =
+      session?.user?.name || (body?.vendorName ? String(body.vendorName) : "")
+    const isActive = typeof body?.isActive === "boolean" ? body.isActive : true
+
+    const db = await getDb()
+
+    if (isActive && (vendorId || vendorEmail)) {
+      const userDoc = await syncVendorSubscriptionExpiry(db, {
+        vendorId,
+        vendorEmail,
+      })
+      const isPremium = isVendorPremiumActive(userDoc)
+      const activeCount = await countVendorActiveServices(db, {
+        vendorId,
+        vendorEmail,
+      })
+
+      if (!canPublishActiveService(isPremium, activeCount)) {
+        return NextResponse.json(
+          {
+            error: `Free Plan allows up to ${FREE_PLAN_SERVICE_LIMIT} active services. Upgrade to Premium to publish unlimited services.`,
+            upgradeRequired: true,
+          },
+          { status: 403 }
+        )
+      }
+    }
+
     const newService = {
       name,
       category,
@@ -142,14 +189,13 @@ export async function POST(request: Request) {
       description,
       images,
       status: typeof body?.status === "string" ? body.status : "pending",
-      isActive: typeof body?.isActive === "boolean" ? body.isActive : true,
-      ...(body?.vendorId ? { vendorId: String(body.vendorId) } : {}),
-      ...(body?.vendorEmail ? { vendorEmail: String(body.vendorEmail) } : {}),
-      ...(body?.vendorName ? { vendorName: String(body.vendorName) } : {}),
+      isActive,
+      ...(vendorId ? { vendorId } : {}),
+      ...(vendorEmail ? { vendorEmail } : {}),
+      ...(vendorName ? { vendorName } : {}),
       createdAt: new Date().toISOString(),
     }
 
-    const db = await getDb()
     const result = await db.collection("jobs").insertOne(newService)
 
     return NextResponse.json(

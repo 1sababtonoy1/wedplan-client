@@ -1,17 +1,62 @@
 import { NextResponse } from "next/server"
+import { ObjectId } from "mongodb"
 import { getDb } from "@/lib/db"
+
+function escapeRegex(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
-    const customerEmail = searchParams.get("customerEmail")
-    const vendorEmail = searchParams.get("vendorEmail")
-
-    const query: Record<string, string> = {}
-    if (customerEmail) query.customerEmail = customerEmail
-    if (vendorEmail) query.vendorEmail = vendorEmail
+    const customerEmail = searchParams.get("customerEmail")?.trim() || ""
+    const vendorEmail = searchParams.get("vendorEmail")?.trim() || ""
+    const vendorId = searchParams.get("vendorId")?.trim() || ""
 
     const db = await getDb()
+    const query: Record<string, unknown> = {}
+
+    if (customerEmail) {
+      query.customerEmail = {
+        $regex: `^${escapeRegex(customerEmail)}$`,
+        $options: "i",
+      }
+    }
+
+    if (vendorEmail || vendorId) {
+      const vendorJobConditions: Record<string, unknown>[] = []
+      if (vendorEmail) {
+        vendorJobConditions.push({
+          vendorEmail: { $regex: `^${escapeRegex(vendorEmail)}$`, $options: "i" },
+        })
+      }
+      if (vendorId) {
+        vendorJobConditions.push({ vendorId })
+      }
+
+      // Find services owned by this vendor so legacy bookings matched by serviceId are also included
+      const vendorJobs = await db
+        .collection("jobs")
+        .find({ $or: vendorJobConditions }, { projection: { _id: 1 } })
+        .toArray()
+      const ownedServiceIds = vendorJobs.map((job) => job._id.toString())
+
+      const bookingVendorConditions: Record<string, unknown>[] = []
+      if (vendorEmail) {
+        bookingVendorConditions.push({
+          vendorEmail: { $regex: `^${escapeRegex(vendorEmail)}$`, $options: "i" },
+        })
+      }
+      if (vendorId) {
+        bookingVendorConditions.push({ vendorId })
+      }
+      if (ownedServiceIds.length > 0) {
+        bookingVendorConditions.push({ serviceId: { $in: ownedServiceIds } })
+      }
+
+      query.$or = bookingVendorConditions
+    }
+
     const bookings = await db
       .collection("bookings")
       .find(query)
@@ -55,6 +100,35 @@ export async function POST(request: Request) {
       )
     }
 
+    const db = await getDb()
+
+    // Authoritatively resolve vendor info from the service record when available
+    let vendorName =
+      typeof body?.vendorName === "string" && body.vendorName.trim()
+        ? body.vendorName.trim()
+        : ""
+    let vendorEmail =
+      typeof body?.vendorEmail === "string" ? body.vendorEmail.trim() : ""
+    let vendorId =
+      typeof body?.vendorId === "string" ? body.vendorId.trim() : ""
+
+    if (ObjectId.isValid(serviceId)) {
+      const job = await db
+        .collection("jobs")
+        .findOne({ _id: new ObjectId(serviceId) })
+      if (job) {
+        if (!vendorEmail && typeof job.vendorEmail === "string") {
+          vendorEmail = job.vendorEmail.trim()
+        }
+        if (!vendorId && typeof job.vendorId === "string") {
+          vendorId = job.vendorId.trim()
+        }
+        if (!vendorName && typeof job.vendorName === "string") {
+          vendorName = job.vendorName.trim()
+        }
+      }
+    }
+
     const newBooking = {
       serviceId,
       serviceName,
@@ -63,12 +137,9 @@ export async function POST(request: Request) {
       servicePrice: Number(body?.servicePrice) || 0,
       serviceImage:
         typeof body?.serviceImage === "string" ? body.serviceImage : "",
-      vendorName:
-        typeof body?.vendorName === "string" && body.vendorName.trim()
-          ? body.vendorName.trim()
-          : "WedPlan Verified Vendor",
-      vendorEmail:
-        typeof body?.vendorEmail === "string" ? body.vendorEmail : "",
+      vendorName: vendorName || "WedPlan Verified Vendor",
+      vendorEmail,
+      vendorId,
       customerId:
         typeof body?.customerId === "string" ? body.customerId : "",
       customerName:
@@ -81,7 +152,6 @@ export async function POST(request: Request) {
       createdAt: new Date().toISOString(),
     }
 
-    const db = await getDb()
     const result = await db.collection("bookings").insertOne(newBooking)
 
     return NextResponse.json(

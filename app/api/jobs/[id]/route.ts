@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server"
 import { ObjectId } from "mongodb"
 import { getDb } from "@/lib/db"
+import { FREE_PLAN_SERVICE_LIMIT } from "@/lib/stripe"
+import {
+  canPublishActiveService,
+  countVendorActiveServices,
+  isVendorPremiumActive,
+  syncVendorSubscriptionExpiry,
+} from "@/lib/subscription-db"
 
 export async function GET(
   _request: Request,
@@ -63,6 +70,33 @@ export async function PATCH(
     }
 
     const db = await getDb()
+    const existing = await db.collection("jobs").findOne({ _id: new ObjectId(id) })
+    if (!existing) {
+      return NextResponse.json({ error: "Service not found." }, { status: 404 })
+    }
+
+    if (updates.isActive === true && existing.isActive === false) {
+      const identity = {
+        vendorId: typeof existing.vendorId === "string" ? existing.vendorId : "",
+        vendorEmail:
+          typeof existing.vendorEmail === "string" ? existing.vendorEmail : "",
+      }
+      if (identity.vendorId || identity.vendorEmail) {
+        const userDoc = await syncVendorSubscriptionExpiry(db, identity)
+        const isPremium = isVendorPremiumActive(userDoc)
+        const activeCount = await countVendorActiveServices(db, identity)
+        if (!canPublishActiveService(isPremium, activeCount)) {
+          return NextResponse.json(
+            {
+              error: `Free Plan allows up to ${FREE_PLAN_SERVICE_LIMIT} active services. Upgrade to Premium to reactivate more services.`,
+              upgradeRequired: true,
+            },
+            { status: 403 }
+          )
+        }
+      }
+    }
+
     const updated = await db
       .collection("jobs")
       .findOneAndUpdate(

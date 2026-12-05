@@ -99,6 +99,7 @@ export default function ServiceDetailPage() {
         serviceImage: service.images?.[0] || "",
         vendorName: service.vendorName || "WedPlan Verified Vendor",
         vendorEmail: service.vendorEmail || "",
+        vendorId: service.vendorId || "",
         customerId: session.user.id,
         customerName: session.user.name || "",
         customerEmail: session.user.email,

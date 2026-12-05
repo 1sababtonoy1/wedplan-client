@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { ObjectId } from "mongodb"
 import { getDb } from "@/lib/db"
 
+const ALLOWED_STATUSES = new Set(["accepted", "rejected", "cancelled"])
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -13,9 +15,21 @@ export async function PATCH(
     }
 
     const body = await request.json()
-    const nextStatus = typeof body?.status === "string" ? body.status : ""
+    const nextStatus =
+      typeof body?.status === "string" ? body.status.trim().toLowerCase() : ""
     const customerEmail =
-      typeof body?.customerEmail === "string" ? body.customerEmail : ""
+      typeof body?.customerEmail === "string" ? body.customerEmail.trim() : ""
+    const vendorEmail =
+      typeof body?.vendorEmail === "string" ? body.vendorEmail.trim() : ""
+    const vendorId =
+      typeof body?.vendorId === "string" ? body.vendorId.trim() : ""
+
+    if (!ALLOWED_STATUSES.has(nextStatus)) {
+      return NextResponse.json(
+        { error: "Unsupported booking status update." },
+        { status: 400 }
+      )
+    }
 
     const db = await getDb()
     const existing = await db
@@ -26,18 +40,52 @@ export async function PATCH(
       return NextResponse.json({ error: "Booking not found." }, { status: 404 })
     }
 
+    if ((existing.status || "pending").toLowerCase() !== "pending") {
+      return NextResponse.json(
+        { error: "Pending requests can only be updated once." },
+        { status: 400 }
+      )
+    }
+
     if (nextStatus === "cancelled") {
-      if (customerEmail && existing.customerEmail !== customerEmail) {
+      if (
+        customerEmail &&
+        existing.customerEmail?.toLowerCase() !== customerEmail.toLowerCase()
+      ) {
         return NextResponse.json(
           { error: "You cannot cancel another customer's booking." },
           { status: 403 }
         )
       }
-      if (existing.status !== "pending") {
-        return NextResponse.json(
-          { error: "Only pending booking requests can be cancelled." },
-          { status: 400 }
-        )
+    }
+
+    if (nextStatus === "accepted" || nextStatus === "rejected") {
+      if (vendorEmail || vendorId) {
+        let isOwner =
+          (!!vendorEmail &&
+            typeof existing.vendorEmail === "string" &&
+            existing.vendorEmail.toLowerCase() === vendorEmail.toLowerCase()) ||
+          (!!vendorId && existing.vendorId === vendorId)
+
+        if (!isOwner && typeof existing.serviceId === "string" && ObjectId.isValid(existing.serviceId)) {
+          const job = await db
+            .collection("jobs")
+            .findOne({ _id: new ObjectId(existing.serviceId) })
+          if (job) {
+            isOwner =
+              (!!vendorEmail &&
+                typeof job.vendorEmail === "string" &&
+                job.vendorEmail.toLowerCase() === vendorEmail.toLowerCase()) ||
+              (!!vendorId && job.vendorId === vendorId)
+          }
+        }
+
+        if (!isOwner) {
+          return NextResponse.json(
+            { error: "You can only respond to booking requests for your own services." },
+            { status: 403 }
+          )
+        }
       }
     }
 

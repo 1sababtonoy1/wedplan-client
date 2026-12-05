@@ -11,12 +11,23 @@ import {
   Trash2,
 } from "lucide-react"
 import { useSession } from "@/lib/auth-client"
+import { toast } from "sonner"
 import {
   deleteJob,
   getJobs,
   updateJob,
   type JobRecord,
 } from "@/lib/actions/jobs"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import {
@@ -86,6 +97,9 @@ export default function VendorServicesPage() {
   const [editingService, setEditingService] = React.useState<JobRecord | null>(
     null
   )
+  // Delete alert dialog state
+  const [deletingService, setDeletingService] =
+    React.useState<JobRecord | null>(null)
   const [editName, setEditName] = React.useState("")
   const [editCategory, setEditCategory] = React.useState(SERVICE_CATEGORIES[0])
   const [editPrice, setEditPrice] = React.useState("")
@@ -205,16 +219,25 @@ export default function VendorServicesPage() {
     setBusyId(id)
 
     try {
-      await deleteJob(id)
-      setServices((prev) => prev.filter((item) => getServiceId(item) !== id))
+      const result = await deleteJob(id)
+      if (
+        (typeof result?.deletedCount === "number" && result.deletedCount > 0) ||
+        result?.deleted
+      ) {
+        setServices((prev) => prev.filter((item) => getServiceId(item) !== id))
+        toast.success(`"${service.name}" deleted successfully.`)
+      }
+      setDeletingService(null)
     } catch (err: unknown) {
-      setErrorMsg(
+      const msg =
         err instanceof Error ? err.message : "Failed to delete service."
-      )
+      setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setBusyId(null)
     }
   }
+
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -361,7 +384,7 @@ export default function VendorServicesPage() {
                       type="button"
                       size="sm"
                       disabled={isBusy || !getServiceId(service)}
-                      onClick={() => handleDelete(service)}
+                      onClick={() => setDeletingService(service)}
                       className="gap-1.5 rounded-lg bg-red-600 text-white hover:bg-red-700"
                     >
                       <Trash2 className="size-3.5" />
@@ -478,6 +501,39 @@ export default function VendorServicesPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation AlertDialog */}
+      <AlertDialog
+        open={!!deletingService}
+        onOpenChange={(open) => {
+          if (!open && !busyId) setDeletingService(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this service?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Are you sure you want to delete{" "}
+              <span className="font-medium text-foreground">
+                {deletingService?.name}
+              </span>
+              ? This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={!!busyId}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={!!busyId}
+              onClick={() => {
+                if (deletingService) handleDelete(deletingService)
+              }}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              {busyId ? "Deleting..." : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

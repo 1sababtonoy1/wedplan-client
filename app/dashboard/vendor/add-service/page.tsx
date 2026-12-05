@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { useSession } from "@/lib/auth-client"
+import { toast } from "sonner"
 import { createJob, type JobFormData } from "@/lib/actions/jobs"
 
 const SERVICE_CATEGORIES = [
@@ -130,9 +131,9 @@ export default function AddServicePage() {
     try {
       await createJob(serviceData)
 
-      setSuccessMsg(
-        `"${serviceData.name}" submitted! Status is set to Pending until reviewed by an admin.`
-      )
+      const msg = `"${serviceData.name}" submitted! Status is set to Pending until reviewed by an admin.`
+      setSuccessMsg(msg)
+      toast.success(msg)
 
       setName("")
       setCategory(SERVICE_CATEGORIES[0])
@@ -144,6 +145,7 @@ export default function AddServicePage() {
       const msg =
         err instanceof Error ? err.message : "Failed to submit service."
       setErrorMsg(msg)
+      toast.error(msg)
     } finally {
       setSubmitting(false)
     }

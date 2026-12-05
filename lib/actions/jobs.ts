@@ -106,12 +106,20 @@ export const updateJob = async (
   return result?.data ?? result
 }
 
-export const deleteJob = async (id: string) => {
+export interface DeleteJobResponse {
+  acknowledged?: boolean
+  deletedCount?: number
+  deleted?: boolean
+  id?: string
+}
+
+export const deleteJob = async (id: string): Promise<DeleteJobResponse> => {
   const response = await fetchWithFallback(`/jobs/${id}`, {
     method: "DELETE",
   })
 
-  const result = await response.json().catch(() => null)
+  const result: (DeleteJobResponse & { message?: string; error?: string }) | null =
+    await response.json().catch(() => null)
 
   if (!response.ok) {
     throw new Error(
@@ -119,5 +127,9 @@ export const deleteJob = async (id: string) => {
     )
   }
 
-  return result
+  if (result && typeof result.deletedCount === "number" && result.deletedCount === 0) {
+    throw new Error("Service not found or already deleted.")
+  }
+
+  return result ?? { acknowledged: true, deletedCount: 1 }
 }

@@ -1,34 +1,106 @@
 import { NextResponse } from "next/server"
 import { getDb } from "@/lib/db"
 
+function escapeRegex(text: string) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url)
-    const vendorEmail = searchParams.get("vendorEmail")
+    const category = searchParams.get("category")?.trim() || ""
+    const location = searchParams.get("location")?.trim() || ""
+    const search = searchParams.get("search")?.trim() || ""
+    const minPrice = searchParams.get("minPrice")?.trim() || ""
+    const maxPrice = searchParams.get("maxPrice")?.trim() || ""
+    const vendorId = searchParams.get("vendorId")?.trim() || ""
+    const vendorEmail = searchParams.get("vendorEmail")?.trim() || ""
+    const sort = searchParams.get("sort")?.trim() || "newest"
+    const page = searchParams.get("page")?.trim() || "1"
+    const limit = searchParams.get("limit")?.trim() || "12"
 
     const db = await getDb()
-    const query = vendorEmail
-      ? {
-          $or: [
-            { vendorEmail },
-            { vendorEmail: { $exists: false } },
-            { vendorEmail: null },
-          ],
-        }
-      : {}
+    const query: Record<string, unknown> = {}
 
-    const jobs = await db
-      .collection("jobs")
-      .find(query)
-      .sort({ createdAt: -1 })
-      .toArray()
+    if (vendorEmail) {
+      query.$or = [
+        { vendorEmail },
+        { vendorEmail: { $exists: false } },
+        { vendorEmail: null },
+      ]
+    } else if (vendorId) {
+      query.vendorId = vendorId
+    } else {
+      // Public listing: only approved and active services
+      query.status = "approved"
+      query.isActive = { $ne: false }
+    }
 
-    const formatted = jobs.map((doc) => ({
+    if (category && category !== "All Categories") {
+      query.category = category
+    }
+
+    if (location) {
+      query.location = { $regex: escapeRegex(location), $options: "i" }
+    }
+
+    if (search) {
+      const regex = { $regex: escapeRegex(search), $options: "i" }
+      const searchFilter = [{ name: regex }, { description: regex }]
+      if (query.$or) {
+        query.$and = [{ $or: query.$or }, { $or: searchFilter }]
+        delete query.$or
+      } else {
+        query.$or = searchFilter
+      }
+    }
+
+    if (minPrice || maxPrice) {
+      const priceFilter: Record<string, number> = {}
+      if (minPrice && !Number.isNaN(Number(minPrice))) {
+        priceFilter.$gte = Number(minPrice)
+      }
+      if (maxPrice && !Number.isNaN(Number(maxPrice))) {
+        priceFilter.$lte = Number(maxPrice)
+      }
+      if (Object.keys(priceFilter).length > 0) {
+        query.price = priceFilter
+      }
+    }
+
+    const sortOptions: Record<string, Record<string, 1 | -1>> = {
+      price_asc: { price: 1 },
+      price_desc: { price: -1 },
+      newest: { createdAt: -1 },
+      oldest: { createdAt: 1 },
+    }
+    const sortBy = sortOptions[sort] || sortOptions.newest
+
+    const pageNum = Math.max(Number.parseInt(page, 10) || 1, 1)
+    const limitNum = Math.min(Math.max(Number.parseInt(limit, 10) || 12, 1), 100)
+
+    const collection = db.collection("jobs")
+    const [jobs, total] = await Promise.all([
+      collection
+        .find(query)
+        .sort(sortBy)
+        .skip((pageNum - 1) * limitNum)
+        .limit(limitNum)
+        .toArray(),
+      collection.countDocuments(query),
+    ])
+
+    const result = jobs.map((doc) => ({
       ...doc,
       _id: doc._id.toString(),
     }))
 
-    return NextResponse.json(formatted)
+    return NextResponse.json({
+      total,
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum),
+      result,
+    })
   } catch (error) {
     console.error("GET /api/jobs error:", error)
     return NextResponse.json(

@@ -55,12 +55,136 @@ export const createJob = async (data: JobFormData) => {
   return result
 }
 
-export const getJobs = async (vendorEmail?: string): Promise<JobRecord[]> => {
-  const path = vendorEmail
-    ? `/jobs?vendorEmail=${encodeURIComponent(vendorEmail)}`
-    : "/jobs"
+export interface JobsQueryParams {
+  category?: string
+  location?: string
+  search?: string
+  minPrice?: number | string
+  maxPrice?: number | string
+  vendorId?: string
+  vendorEmail?: string
+  sort?: string
+  page?: number
+  limit?: number
+}
+
+export interface PaginatedJobsResponse {
+  total: number
+  page: number
+  totalPages: number
+  result: JobRecord[]
+}
+
+export function buildJobsSearchParams(params?: JobsQueryParams): URLSearchParams {
+  const searchParams = new URLSearchParams()
+  if (!params) return searchParams
+
+  if (params.category && params.category !== "All Categories") {
+    searchParams.set("category", params.category)
+  }
+  if (params.location?.trim()) {
+    searchParams.set("location", params.location.trim())
+  }
+  if (params.search?.trim()) {
+    searchParams.set("search", params.search.trim())
+  }
+  if (params.minPrice !== undefined && params.minPrice !== "") {
+    searchParams.set("minPrice", String(params.minPrice))
+  }
+  if (params.maxPrice !== undefined && params.maxPrice !== "") {
+    searchParams.set("maxPrice", String(params.maxPrice))
+  }
+  if (params.vendorId?.trim()) {
+    searchParams.set("vendorId", params.vendorId.trim())
+  }
+  if (params.vendorEmail?.trim()) {
+    searchParams.set("vendorEmail", params.vendorEmail.trim())
+  }
+  if (params.sort?.trim()) {
+    searchParams.set("sort", params.sort.trim())
+  }
+  if (params.page && params.page > 0) {
+    searchParams.set("page", String(params.page))
+  }
+  if (params.limit && params.limit > 0) {
+    searchParams.set("limit", String(params.limit))
+  }
+
+  return searchParams
+}
+
+function extractJobList(payload: unknown): JobRecord[] {
+  if (Array.isArray(payload)) {
+    return payload as JobRecord[]
+  }
+  if (payload && typeof payload === "object") {
+    const obj = payload as { result?: unknown; data?: unknown }
+    if (Array.isArray(obj.result)) {
+      return obj.result as JobRecord[]
+    }
+    if (Array.isArray(obj.data)) {
+      return obj.data as JobRecord[]
+    }
+  }
+  return []
+}
+
+export const getJobsPaginated = async (
+  params?: JobsQueryParams
+): Promise<PaginatedJobsResponse> => {
+  const queryString = buildJobsSearchParams(params).toString()
+  const path = queryString ? `/jobs?${queryString}` : "/jobs"
 
   const response = await fetchWithFallback(path, {
+    cache: "no-store",
+  })
+
+  const payload = await response.json().catch(() => null)
+
+  if (!response.ok) {
+    throw new Error(
+      payload?.message || payload?.error || "Failed to load services."
+    )
+  }
+
+  const list = extractJobList(payload)
+  const total =
+    payload && typeof payload === "object" && typeof payload.total === "number"
+      ? payload.total
+      : list.length
+  const page =
+    payload && typeof payload === "object" && typeof payload.page === "number"
+      ? payload.page
+      : params?.page || 1
+  const totalPages =
+    payload &&
+    typeof payload === "object" &&
+    typeof payload.totalPages === "number"
+      ? payload.totalPages
+      : Math.max(1, Math.ceil(total / (params?.limit || 12)))
+
+  return {
+    total,
+    page,
+    totalPages,
+    result: list,
+  }
+}
+
+export const getJobs = async (
+  paramsOrEmail?: string | JobsQueryParams
+): Promise<JobRecord[]> => {
+  const params: JobsQueryParams | undefined =
+    typeof paramsOrEmail === "string"
+      ? { vendorEmail: paramsOrEmail }
+      : paramsOrEmail
+
+  const data = await getJobsPaginated(params)
+  return data.result
+}
+
+export const getJobById = async (id: string): Promise<JobRecord> => {
+  const response = await fetchWithFallback(`/jobs/${id}`, {
     cache: "no-store",
   })
 
@@ -68,19 +192,11 @@ export const getJobs = async (vendorEmail?: string): Promise<JobRecord[]> => {
 
   if (!response.ok) {
     throw new Error(
-      result?.message || result?.error || "Failed to load services."
+      result?.message || result?.error || "Failed to load service details."
     )
   }
 
-  if (Array.isArray(result)) {
-    return result
-  }
-
-  if (Array.isArray(result?.data)) {
-    return result.data
-  }
-
-  return []
+  return result?.data ?? result
 }
 
 export const updateJob = async (

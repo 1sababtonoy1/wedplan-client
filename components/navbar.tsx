@@ -61,10 +61,33 @@ export function Navbar() {
 
   const user = session?.user
   const isAuthenticated = !!user
-  const dashboardHref =
+  const userRole =
     user?.role === "vendor"
-      ? "/dashboard/vendor"
+      ? "vendor"
       : user?.role === "admin"
+      ? "admin"
+      : "customer"
+  const roleBadge = {
+    customer: {
+      label: "Customer",
+      className:
+        "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-900",
+    },
+    vendor: {
+      label: "Vendor",
+      className:
+        "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-900",
+    },
+    admin: {
+      label: "Admin",
+      className:
+        "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-900",
+    },
+  }[userRole]
+  const dashboardHref =
+    userRole === "vendor"
+      ? "/dashboard/vendor"
+      : userRole === "admin"
       ? "/dashboard/admin"
       : "/dashboard/customer"
 
@@ -140,6 +163,31 @@ export function Navbar() {
             >
               Browse Services
             </Link>
+            {isAuthenticated && (
+              <Link
+                href={
+                  userRole === "customer"
+                    ? "/dashboard/customer/bookings"
+                    : dashboardHref
+                }
+                className={cn(
+                  "relative px-3.5 py-1.5 text-sm font-medium rounded-full transition-all duration-200",
+                  isActive(
+                    userRole === "customer"
+                      ? "/dashboard/customer/bookings"
+                      : dashboardHref
+                  )
+                    ? "bg-rose-50 text-rose-700 font-semibold dark:bg-rose-950/60 dark:text-rose-300 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                )}
+              >
+                {userRole === "vendor"
+                  ? "Vendor Hub"
+                  : userRole === "admin"
+                  ? "Admin Panel"
+                  : "My Bookings"}
+              </Link>
+            )}
           </nav>
         </div>
 
@@ -173,6 +221,14 @@ export function Navbar() {
                 <span className="max-w-[120px] truncate text-foreground font-medium text-xs sm:text-sm">
                   {user?.name || "My Account"}
                 </span>
+                <span
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none",
+                    roleBadge.className
+                  )}
+                >
+                  {roleBadge.label}
+                </span>
                 <ChevronDown className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]:rotate-180" />
               </DropdownMenuTrigger>
 
@@ -193,9 +249,19 @@ export function Navbar() {
                     </AvatarFallback>
                   </Avatar>
                   <div className="flex flex-col space-y-0.5 overflow-hidden">
-                    <p className="text-sm font-semibold text-foreground truncate">
-                      {user?.name || "User"}
-                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-sm font-semibold text-foreground truncate">
+                        {user?.name || "User"}
+                      </p>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+                          roleBadge.className
+                        )}
+                      >
+                        {roleBadge.label}
+                      </span>
+                    </div>
                     <p className="text-xs text-muted-foreground truncate">
                       {user?.email || ""}
                     </p>
@@ -332,9 +398,19 @@ export function Navbar() {
                   </AvatarFallback>
                 </Avatar>
                 <div className="flex flex-col min-w-0">
-                  <span className="text-sm font-semibold text-foreground truncate">
-                    {user?.name || "User"}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-sm font-semibold text-foreground truncate">
+                      {user?.name || "User"}
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none",
+                        roleBadge.className
+                      )}
+                    >
+                      {roleBadge.label}
+                    </span>
+                  </div>
                   <span className="text-xs text-muted-foreground truncate">
                     {user?.email}
                   </span>

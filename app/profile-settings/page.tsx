@@ -1,128 +1,313 @@
 "use client"
 
 import * as React from "react"
-import { User, Mail, Save, Camera } from "lucide-react"
-import { useSession } from "@/lib/auth-client"
+import { Camera, Loader2, Save } from "lucide-react"
+import { toast } from "sonner"
+import { authClient, useSession } from "@/lib/auth-client"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import { cn } from "@/lib/utils"
+
+const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024
+const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"])
 
 export default function ProfileSettingsPage() {
-  const { data: session } = useSession()
+  const { data: session, refetch } = useSession()
   const user = session?.user
 
-  const [name, setName] = React.useState("")
-  const [saved, setSaved] = React.useState(false)
+  const userRole =
+    user?.role === "vendor"
+      ? "vendor"
+      : user?.role === "admin"
+        ? "admin"
+        : "customer"
 
-  // Sync state initially when user loads if name wasn't set
-  const initialName = user?.name || ""
-  const currentName = name || initialName
-  const email = user?.email || ""
+  const roleBadge = {
+    customer: {
+      label: "Customer",
+      className:
+        "bg-[#881c36]/10 text-[#881c36] dark:bg-rose-950/60 dark:text-rose-300",
+    },
+    vendor: {
+      label: "Vendor",
+      className:
+        "bg-amber-500/15 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300",
+    },
+    admin: {
+      label: "Admin",
+      className:
+        "bg-emerald-500/15 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+    },
+  }[userRole]
+
+  const [nameDraft, setNameDraft] = React.useState<string | null>(null)
+  const [phoneDraft, setPhoneDraft] = React.useState<string | null>(null)
+  const [locationDraft, setLocationDraft] = React.useState<string | null>(null)
+  const [bioDraft, setBioDraft] = React.useState<string | null>(null)
+  const [imageDraft, setImageDraft] = React.useState<string | null>(null)
+  const [isUploading, setIsUploading] = React.useState(false)
+  const [isSaving, setIsSaving] = React.useState(false)
+
+  const fileInputRef = React.useRef<HTMLInputElement>(null)
+
+  const currentName = nameDraft ?? user?.name ?? ""
+  const currentPhone = phoneDraft ?? user?.phone ?? ""
+  const currentLocation = locationDraft ?? user?.location ?? ""
+  const currentBio = bioDraft ?? user?.bio ?? ""
+  const currentImage = imageDraft ?? user?.image ?? ""
+  const email = user?.email ?? ""
 
   let userInitials = "WP"
-  if (currentName) {
-    const parts = currentName.trim().split(" ")
+  if (currentName.trim()) {
+    const parts = currentName.trim().split(/\s+/)
     if (parts.length >= 2) {
       userInitials = `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
     } else {
-      userInitials = currentName.slice(0, 2).toUpperCase()
+      userInitials = currentName.trim().slice(0, 2).toUpperCase()
     }
   }
 
-  const handleSave = (e: React.FormEvent) => {
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      toast.error("Please upload a PNG, JPG, or WebP image.")
+      return
+    }
+    if (file.size > MAX_FILE_SIZE_BYTES) {
+      toast.error("Image size must be 5MB or less.")
+      return
+    }
+
+    setIsUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append("image", file)
+
+      const res = await fetch("/api/upload/imgbb", {
+        method: "POST",
+        body: formData,
+      })
+      const data = (await res.json()) as { url?: string; error?: string }
+
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || "Failed to upload photo.")
+      }
+
+      setImageDraft(data.url)
+      toast.success("Photo uploaded! Click Save Changes to apply.")
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to upload photo."
+      )
+    } finally {
+      setIsUploading(false)
+    }
+  }
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+
+    const trimmedName = currentName.trim()
+    if (!trimmedName) {
+      toast.error("Full name is required.")
+      return
+    }
+
+    setIsSaving(true)
+    try {
+      const result = await authClient.updateUser({
+        name: trimmedName,
+        image: currentImage || undefined,
+        phone: currentPhone.trim(),
+        location: currentLocation.trim(),
+        bio: currentBio.trim(),
+      })
+
+      if (result?.error) {
+        throw new Error(result.error.message || "Failed to save changes.")
+      }
+
+      await refetch?.()
+      toast.success("Profile settings saved successfully!")
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to save profile changes."
+      )
+    } finally {
+      setIsSaving(false)
+    }
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 lg:px-8">
-      <div className="border-b border-border/50 pb-6">
-        <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 text-sm font-medium">
-          <User className="size-4" />
-          <span>Profile Settings</span>
-        </div>
-        <h1 className="mt-1 font-serif text-3xl font-bold tracking-tight text-foreground">
-          Account & Profile Information
+    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
+      <div className="mb-6">
+        <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
+          Profile Settings
         </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          Manage your personal details and account preferences
+        <p className="mt-1 text-sm text-muted-foreground">
+          Keep your contact details and profile photo up to date.
         </p>
       </div>
 
-      <div className="mt-8 rounded-2xl border border-border/60 bg-card p-6 sm:p-8 shadow-xs">
-        {saved && (
-          <div className="mb-6 rounded-lg bg-emerald-500/10 p-3 text-xs text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-            Profile changes saved successfully!
+      <Card className="rounded-2xl border-border/70 shadow-xs">
+        <CardHeader className="space-y-2 pb-2">
+          <CardTitle className="font-serif text-lg font-semibold">
+            Profile Settings
+          </CardTitle>
+          <CardDescription>
+            Update your personal details and avatar. Role and subscription
+            status are managed securely by the platform.
+          </CardDescription>
+          <div className="pt-1">
+            <span
+              className={cn(
+                "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
+                roleBadge.className
+              )}
+            >
+              {roleBadge.label}
+            </span>
           </div>
-        )}
+        </CardHeader>
 
-        {/* Avatar Section */}
-        <div className="flex flex-col sm:flex-row items-center gap-6 pb-6 border-b border-border/50">
-          <Avatar size="lg" className="size-20 ring-2 ring-rose-200 dark:ring-rose-900">
-            <AvatarImage src={user?.image || undefined} alt={currentName || "User"} />
-            <AvatarFallback className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 font-semibold text-xl">
-              {userInitials}
-            </AvatarFallback>
-          </Avatar>
-          <div className="text-center sm:text-left space-y-1">
-            <h3 className="font-semibold text-foreground text-base">
-              Profile Photo
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Shown across your reviews, vendor messages, and the navigation bar.
-            </p>
-            <Button variant="outline" size="xs" className="mt-2 rounded-full">
-              <Camera className="mr-1.5 size-3" />
-              Upload Photo
-            </Button>
-          </div>
-        </div>
-
-        {/* Form */}
-        <form onSubmit={handleSave} className="mt-6 space-y-5">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-medium text-foreground mb-1.5">
-                Full Name
-              </label>
-              <div className="relative">
-                <User className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-                <input
-                  type="text"
-                  value={currentName}
-                  onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-lg border border-border/80 bg-background py-2 pl-9 pr-3 text-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/50"
+        <CardContent>
+          <form onSubmit={handleSave} className="space-y-5">
+            {/* Profile Photo */}
+            <div className="flex flex-col gap-4 rounded-xl border border-border/70 bg-muted/20 p-4 sm:flex-row sm:items-center">
+              <Avatar className="size-16 shrink-0 border border-border/60">
+                <AvatarImage
+                  src={currentImage || undefined}
+                  alt={currentName || "Profile"}
                 />
+                <AvatarFallback className="bg-[#881c36]/10 text-base font-semibold text-[#881c36]">
+                  {userInitials}
+                </AvatarFallback>
+              </Avatar>
+
+              <div className="space-y-2">
+                <p className="text-sm font-medium text-foreground">
+                  Profile Photo
+                </p>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={handlePhotoChange}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isUploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-lg bg-background"
+                >
+                  {isUploading ? (
+                    <Loader2 className="size-4 animate-spin" />
+                  ) : (
+                    <Camera className="size-4" />
+                  )}
+                  <span>
+                    {isUploading ? "Uploading..." : "Upload New Photo"}
+                  </span>
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Uploaded securely via ImgBB (PNG, JPG, WebP up to 5MB).
+                </p>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-foreground mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
-                <input
+            {/* Form Fields */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="full-name">Full Name</Label>
+                <Input
+                  id="full-name"
+                  type="text"
+                  value={currentName}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder="Enter your full name"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="email-address">Email Address</Label>
+                <Input
+                  id="email-address"
                   type="email"
                   disabled
                   value={email}
-                  className="w-full rounded-lg border border-border/80 bg-muted/50 py-2 pl-9 pr-3 text-sm text-muted-foreground cursor-not-allowed"
+                  className="cursor-not-allowed bg-muted/50 text-muted-foreground"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="phone-number">Phone Number</Label>
+                <Input
+                  id="phone-number"
+                  type="tel"
+                  value={currentPhone}
+                  onChange={(e) => setPhoneDraft(e.target.value)}
+                  placeholder="+1 (555) 123-4567"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="city-location">City / Location</Label>
+                <Input
+                  id="city-location"
+                  type="text"
+                  value={currentLocation}
+                  onChange={(e) => setLocationDraft(e.target.value)}
+                  placeholder="e.g. Napa Valley, CA"
                 />
               </div>
             </div>
-          </div>
 
-          <div className="flex justify-end pt-4 border-t border-border/50">
-            <Button
-              type="submit"
-              className="rounded-full bg-rose-600 hover:bg-rose-700 text-white px-6 shadow-xs"
-            >
-              <Save className="mr-1.5 size-4" />
-              Save Changes
-            </Button>
-          </div>
-        </form>
-      </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="bio-about">Bio / About</Label>
+              <Textarea
+                id="bio-about"
+                rows={4}
+                value={currentBio}
+                onChange={(e) => setBioDraft(e.target.value)}
+                placeholder="Tell couples or vendors a little about yourself..."
+              />
+            </div>
+
+            <div className="pt-1">
+              <Button
+                type="submit"
+                disabled={isSaving || isUploading}
+                className="rounded-lg bg-[#881c36] px-5 text-white hover:bg-[#72162c]"
+              >
+                {isSaving ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <Save className="size-4" />
+                )}
+                <span>{isSaving ? "Saving..." : "Save Changes"}</span>
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   )
 }

@@ -15,11 +15,26 @@ import { Button } from "@/components/ui/button"
 import { useSession } from "@/lib/auth-client"
 
 const CATEGORIES = [
-  { name: "Venues", count: "1,240+ Locations", icon: MapPin },
-  { name: "Photographers", count: "860+ Studios", icon: Camera },
-  { name: "Catering & Cakes", count: "540+ Chefs", icon: Utensils },
-  { name: "Florists & Decor", count: "420+ Designers", icon: Flower2 },
-  { name: "Music & Bands", count: "310+ Artists", icon: Music },
+  { name: "Venues", value: "Wedding Venues", count: "1,240+ Locations", icon: MapPin },
+  {
+    name: "Photographers",
+    value: "Photography & Videography",
+    count: "860+ Studios",
+    icon: Camera,
+  },
+  {
+    name: "Catering & Cakes",
+    value: "Catering Services",
+    count: "540+ Chefs",
+    icon: Utensils,
+  },
+  {
+    name: "Florists & Decor",
+    value: "Decoration & Florist",
+    count: "420+ Designers",
+    icon: Flower2,
+  },
+  { name: "Music & Bands", value: "Live Music & DJ", count: "310+ Artists", icon: Music },
 ]
 
 export default function HomePage() {
@@ -105,7 +120,7 @@ export default function HomePage() {
               return (
                 <Link
                   key={cat.name}
-                  href={`/services?category=${encodeURIComponent(cat.name.toLowerCase())}`}
+                  href={`/services?category=${encodeURIComponent(cat.value)}`}
                   className="group flex flex-col items-center justify-center rounded-2xl border border-border/60 bg-card p-6 text-center transition-all duration-200 hover:-translate-y-1 hover:border-rose-300 dark:hover:border-rose-800 hover:shadow-md"
                 >
                   <div className="flex size-12 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400 transition-colors group-hover:bg-rose-600 group-hover:text-white">

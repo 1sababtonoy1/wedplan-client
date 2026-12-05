@@ -2,6 +2,33 @@ import { NextResponse } from "next/server"
 import { ObjectId } from "mongodb"
 import { getDb } from "@/lib/db"
 
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params
+    if (!ObjectId.isValid(id)) {
+      return NextResponse.json({ error: "Invalid service ID." }, { status: 400 })
+    }
+
+    const db = await getDb()
+    const doc = await db.collection("jobs").findOne({ _id: new ObjectId(id) })
+
+    if (!doc) {
+      return NextResponse.json({ error: "Service not found." }, { status: 404 })
+    }
+
+    return NextResponse.json({ ...doc, _id: doc._id.toString() })
+  } catch (error) {
+    console.error("GET /api/jobs/[id] error:", error)
+    return NextResponse.json(
+      { error: "Failed to load service details." },
+      { status: 500 }
+    )
+  }
+}
+
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }

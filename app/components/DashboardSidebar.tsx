@@ -142,6 +142,14 @@ export function DashboardSidebar() {
     session?.user?.role === "vendor" || session?.user?.role === "admin"
       ? session.user.role
       : "customer"
+  const isPremiumVendor =
+    role === "vendor" &&
+    session?.user?.subscriptionPlan === "premium" &&
+    session?.user?.subscriptionStatus === "active"
+  const businessName =
+    role === "vendor" && typeof session?.user?.businessName === "string"
+      ? session.user.businessName
+      : ""
 
   return (
     <Sidebar>
@@ -149,9 +157,27 @@ export function DashboardSidebar() {
         <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
           Workspace
         </p>
-        <p className="font-serif text-base font-semibold text-foreground">
-          {portalLabelByRole[role]}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-serif text-base font-semibold text-foreground">
+            {portalLabelByRole[role]}
+          </p>
+          {role === "vendor" && (
+            <span
+              className={
+                isPremiumVendor
+                  ? "rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                  : "rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-[#881c36] dark:bg-rose-950/60 dark:text-rose-300"
+              }
+            >
+              {isPremiumVendor ? "Premium" : "Free"}
+            </span>
+          )}
+        </div>
+        {businessName && (
+          <p className="truncate text-[11px] text-muted-foreground">
+            {businessName}
+          </p>
+        )}
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>

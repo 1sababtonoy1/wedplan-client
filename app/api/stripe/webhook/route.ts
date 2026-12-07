@@ -1,38 +1,12 @@
 import { NextResponse } from "next/server"
+import type Stripe from "stripe"
 import { getDb } from "@/lib/db"
 import {
+  constructStripeWebhookEvent,
   getStripeWebhookSecret,
   PREMIUM_PLAN_PRICE_USD,
-  verifyStripeWebhookSignature,
 } from "@/lib/stripe"
 import { updateVendorSubscriptionRecord } from "@/lib/subscription-db"
-
-interface StripeEventObject {
-  id?: string
-  customer?: string
-  subscription?: string
-  payment_status?: string
-  status?: string
-  amount_total?: number
-  currency?: string
-  client_reference_id?: string
-  customer_email?: string
-  current_period_end?: number
-  metadata?: {
-    vendorId?: string
-    vendorEmail?: string
-    vendorName?: string
-    plan?: string
-  }
-}
-
-interface StripeWebhookEvent {
-  id?: string
-  type?: string
-  data?: {
-    object?: StripeEventObject
-  }
-}
 
 export async function POST(request: Request) {
   try {
@@ -47,57 +21,65 @@ export async function POST(request: Request) {
     const rawBody = await request.text()
     const signature = request.headers.get("stripe-signature")
 
-    const isValid = verifyStripeWebhookSignature(
-      rawBody,
-      signature,
-      webhookSecret
-    )
-    if (!isValid) {
+    if (!signature) {
+      return NextResponse.json(
+        { error: "Missing Stripe webhook signature." },
+        { status: 400 }
+      )
+    }
+
+    let event: Stripe.Event
+    try {
+      event = constructStripeWebhookEvent(rawBody, signature, webhookSecret)
+    } catch {
       return NextResponse.json(
         { error: "Invalid Stripe webhook signature." },
         { status: 400 }
       )
     }
 
-    const event = JSON.parse(rawBody) as StripeWebhookEvent
-    const obj = event.data?.object
-    if (!event.type || !obj) {
-      return NextResponse.json({ received: true })
-    }
-
     const db = await getDb()
     const transactions = db.collection("transactions")
 
     if (event.type === "checkout.session.completed") {
-      if (obj.payment_status !== "paid") {
+      const sessionObj = event.data.object as Stripe.Checkout.Session
+      if (sessionObj.payment_status !== "paid") {
         return NextResponse.json({ received: true })
       }
 
-      const vendorId = obj.metadata?.vendorId || obj.client_reference_id || ""
-      const vendorEmail = obj.metadata?.vendorEmail || obj.customer_email || ""
-      const vendorName = obj.metadata?.vendorName || ""
+      const vendorId =
+        sessionObj.metadata?.vendorId || sessionObj.client_reference_id || ""
+      const vendorEmail =
+        sessionObj.metadata?.vendorEmail || sessionObj.customer_email || ""
+      const vendorName = sessionObj.metadata?.vendorName || ""
       const amount =
-        typeof obj.amount_total === "number"
-          ? Math.round(obj.amount_total / 100)
+        typeof sessionObj.amount_total === "number"
+          ? Math.round(sessionObj.amount_total / 100)
           : PREMIUM_PLAN_PRICE_USD
+      const stripeCustomerId =
+        typeof sessionObj.customer === "string" ? sessionObj.customer : null
+      const stripeSubscriptionId =
+        typeof sessionObj.subscription === "string"
+          ? sessionObj.subscription
+          : null
       const expiresAt = new Date(
         Date.now() + 30 * 24 * 60 * 60 * 1000
       ).toISOString()
 
       await transactions.updateOne(
-        { sessionId: obj.id },
+        { sessionId: sessionObj.id },
         {
           $set: {
-            sessionId: obj.id,
+            sessionId: sessionObj.id,
             stripeEventId: event.id,
-            stripeCustomerId: obj.customer || null,
-            stripeSubscriptionId: obj.subscription || null,
+            stripeCustomerId,
+            stripeSubscriptionId,
             vendorId,
             vendorEmail,
             vendorName,
             plan: "Premium",
             amount,
-            currency: obj.currency || "usd",
+            currency: sessionObj.currency || "usd",
             status: "completed",
             verifiedByWebhook: true,
             paidAt: new Date().toISOString(),
@@ -115,8 +97,8 @@ export async function POST(request: Request) {
         {
           subscriptionPlan: "premium",
           subscriptionStatus: "active",
-          stripeCustomerId: obj.customer || null,
-          stripeSubscriptionId: obj.subscription || null,
+          stripeCustomerId,
+          stripeSubscriptionId,
           subscriptionExpiresAt: expiresAt,
         }
       )
@@ -124,10 +106,11 @@ export async function POST(request: Request) {
       event.type === "checkout.session.expired" ||
       event.type === "checkout.session.async_payment_failed"
     ) {
+      const sessionObj = event.data.object as Stripe.Checkout.Session
       const nextStatus =
         event.type === "checkout.session.expired" ? "cancelled" : "failed"
       await transactions.updateOne(
-        { sessionId: obj.id },
+        { sessionId: sessionObj.id },
         {
           $set: {
             status: nextStatus,
@@ -137,8 +120,10 @@ export async function POST(request: Request) {
         }
       )
     } else if (event.type === "customer.subscription.deleted") {
-      const stripeCustomerId = obj.customer || ""
-      const stripeSubscriptionId = obj.id || ""
+      const subObj = event.data.object as Stripe.Subscription
+      const stripeCustomerId =
+        typeof subObj.customer === "string" ? subObj.customer : ""
+      const stripeSubscriptionId = subObj.id || ""
       const userDoc = await db.collection("user").findOne({
         $or: [
           ...(stripeSubscriptionId ? [{ stripeSubscriptionId }] : []),
@@ -160,9 +145,11 @@ export async function POST(request: Request) {
         )
       }
     } else if (event.type === "customer.subscription.updated") {
-      const stripeCustomerId = obj.customer || ""
-      const stripeSubscriptionId = obj.id || ""
-      const status = obj.status || ""
+      const subObj = event.data.object as Stripe.Subscription
+      const stripeCustomerId =
+        typeof subObj.customer === "string" ? subObj.customer : ""
+      const stripeSubscriptionId = subObj.id || ""
+      const status = subObj.status || ""
       const userDoc = await db.collection("user").findOne({
         $or: [
           ...(stripeSubscriptionId ? [{ stripeSubscriptionId }] : []),
@@ -172,9 +159,10 @@ export async function POST(request: Request) {
 
       if (userDoc) {
         const isStillActive = status === "active" || status === "trialing"
+        const itemPeriodEnd = subObj.items?.data?.[0]?.current_period_end
         const periodEnd =
-          typeof obj.current_period_end === "number"
-            ? new Date(obj.current_period_end * 1000).toISOString()
+          typeof itemPeriodEnd === "number"
+            ? new Date(itemPeriodEnd * 1000).toISOString()
             : undefined
 
         await db.collection("user").updateOne(
@@ -182,7 +170,9 @@ export async function POST(request: Request) {
           {
             $set: {
               subscriptionPlan: isStillActive ? "premium" : "free",
-              subscriptionStatus: isStillActive ? "active" : status || "expired",
+              subscriptionStatus: isStillActive
+                ? "active"
+                : status || "expired",
               ...(periodEnd ? { subscriptionExpiresAt: periodEnd } : {}),
               updatedAt: new Date(),
             },
@@ -190,8 +180,13 @@ export async function POST(request: Request) {
         )
       }
     } else if (event.type === "invoice.payment_failed") {
-      const stripeCustomerId = obj.customer || ""
-      const stripeSubscriptionId = obj.subscription || ""
+      const invoiceObj = event.data.object as Stripe.Invoice
+      const stripeCustomerId =
+        typeof invoiceObj.customer === "string" ? invoiceObj.customer : ""
+      const subRef = invoiceObj.parent?.subscription_details?.subscription
+      const stripeSubscriptionId =
+        typeof subRef === "string" ? subRef : subRef?.id || ""
+
       const userDoc = await db.collection("user").findOne({
         $or: [
           ...(stripeSubscriptionId ? [{ stripeSubscriptionId }] : []),

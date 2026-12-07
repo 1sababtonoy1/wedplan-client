@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { Camera, Loader2, Save } from "lucide-react"
+import { Camera, Crown, Loader2, Save } from "lucide-react"
 import { toast } from "sonner"
 import { authClient, useSession } from "@/lib/auth-client"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -173,7 +173,7 @@ export default function ProfileSettingsPage() {
             Update your personal details and avatar. Role and subscription
             status are managed securely by the platform.
           </CardDescription>
-          <div className="pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <span
               className={cn(
                 "inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium",
@@ -182,6 +182,14 @@ export default function ProfileSettingsPage() {
             >
               {roleBadge.label}
             </span>
+            {userRole === "vendor" &&
+              user?.subscriptionPlan === "premium" &&
+              user?.subscriptionStatus === "active" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                  <Crown className="size-3 text-amber-600" />
+                  Premium Subscriber
+                </span>
+              )}
           </div>
         </CardHeader>
 

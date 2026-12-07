@@ -1,7 +1,8 @@
 "use client"
 
 import * as React from "react"
-import { ImagePlus, Loader2, Trash2 } from "lucide-react"
+import Link from "next/link"
+import { Crown, ImagePlus, Loader2, Trash2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -23,6 +24,10 @@ import { Textarea } from "@/components/ui/textarea"
 import { useSession } from "@/lib/auth-client"
 import { toast } from "sonner"
 import { createJob, type JobFormData } from "@/lib/actions/jobs"
+import {
+  getVendorSubscription,
+  type VendorSubscriptionSummary,
+} from "@/lib/actions/subscription"
 
 const SERVICE_CATEGORIES = [
   "Photography & Videography",
@@ -51,6 +56,37 @@ export default function AddServicePage() {
   const [submitting, setSubmitting] = React.useState(false)
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
   const [successMsg, setSuccessMsg] = React.useState<string | null>(null)
+  const [subscription, setSubscription] =
+    React.useState<VendorSubscriptionSummary | null>(null)
+
+  const refreshSubscription = React.useCallback(async () => {
+    try {
+      const data = await getVendorSubscription()
+      setSubscription(data)
+    } catch {
+      // Ignore if session isn't ready
+    }
+  }, [])
+
+  React.useEffect(() => {
+    if (session?.user?.role !== "vendor") return
+    let active = true
+    getVendorSubscription()
+      .then((data) => {
+        if (active) setSubscription(data)
+      })
+      .catch(() => {
+        // Ignore if session isn't ready
+      })
+    return () => {
+      active = false
+    }
+  }, [session?.user?.role])
+
+  const reachedFreeLimit =
+    subscription !== null &&
+    !subscription.isPremium &&
+    subscription.activeServicesCount >= subscription.freeLimit
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || [])
@@ -141,6 +177,7 @@ export default function AddServicePage() {
       setLocation("")
       setDescription("")
       setImages([])
+      await refreshSubscription()
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Failed to submit service."
@@ -153,15 +190,47 @@ export default function AddServicePage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-6">
-      <div>
-        <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
-          Add New Wedding Service
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Publish a new wedding package. Submissions start as Pending until
-          reviewed by an administrator.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-serif text-3xl font-bold tracking-tight text-foreground">
+            Add New Wedding Service
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Publish a new wedding package. Submissions start as Pending until
+            reviewed by an administrator.
+          </p>
+        </div>
+        {subscription && (
+          <span className="w-fit rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-medium text-foreground">
+            {subscription.isPremium
+              ? `Premium Plan • ${subscription.activeServicesCount} Active Services`
+              : `Free Plan • ${subscription.activeServicesCount} / ${subscription.freeLimit} Active Services`}
+          </span>
+        )}
       </div>
+
+      {reachedFreeLimit && (
+        <Card className="border-amber-300/80 bg-amber-50/40 dark:border-amber-900/60 dark:bg-amber-950/15">
+          <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <p className="flex items-center gap-2 font-serif text-base font-semibold text-foreground">
+                <Crown className="size-4 text-amber-500" />
+                <span>Free Plan Limit Reached ({subscription?.freeLimit}/{subscription?.freeLimit} Services)</span>
+              </p>
+              <p className="text-xs text-muted-foreground">
+                You are offering {subscription?.activeServicesCount} active services.
+                Upgrade to WedPlan Premium to publish more than {subscription?.freeLimit} services.
+              </p>
+            </div>
+            <Link href="/dashboard/vendor/subscription" className="shrink-0">
+              <Button className="gap-1.5 rounded-lg bg-[#881c36] text-white hover:bg-[#72162c]">
+                <Crown className="size-4" />
+                <span>Upgrade to Premium</span>
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>
@@ -330,10 +399,14 @@ export default function AddServicePage() {
 
             <Button
               type="submit"
-              disabled={submitting || uploading}
+              disabled={submitting || uploading || reachedFreeLimit}
               className="bg-[#881c36] text-white hover:bg-[#72162c]"
             >
-              {submitting ? "Submitting..." : "Submit Service for Review"}
+              {reachedFreeLimit
+                ? "Upgrade Required to Add More"
+                : submitting
+                  ? "Submitting..."
+                  : "Submit Service for Review"}
             </Button>
           </form>
         </CardContent>

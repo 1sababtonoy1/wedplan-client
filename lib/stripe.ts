@@ -1,4 +1,4 @@
-import crypto from "node:crypto"
+import Stripe from "stripe"
 
 export const FREE_PLAN_SERVICE_LIMIT = 3
 export const PREMIUM_PLAN_PRICE_USD = 29
@@ -19,7 +19,13 @@ export function getStripeWebhookSecret(): string {
   return process.env.STRIPE_WEBHOOK_SECRET?.trim() || ""
 }
 
-function getStripeSecretKey(): string {
+const stripeKey = process.env.STRIPE_SECRET_KEY?.trim()
+
+export const stripe: Stripe = new Stripe(
+  stripeKey || "sk_test_placeholder_not_configured"
+)
+
+function getStripeClient(): Stripe {
   assertServerSide()
   const key = process.env.STRIPE_SECRET_KEY?.trim()
   if (!key) {
@@ -27,7 +33,7 @@ function getStripeSecretKey(): string {
       "Stripe is not configured yet. Add STRIPE_SECRET_KEY in your server environment."
     )
   }
-  return key
+  return new Stripe(key)
 }
 
 export interface CreateCheckoutSessionInput {
@@ -47,154 +53,76 @@ export interface StripeCheckoutSessionResult {
 export async function createStripeCheckoutSession(
   input: CreateCheckoutSessionInput
 ): Promise<StripeCheckoutSessionResult> {
-  const secretKey = getStripeSecretKey()
+  const client = getStripeClient()
   const priceId = process.env.STRIPE_PREMIUM_PRICE_ID?.trim()
 
-  const params = new URLSearchParams()
-  params.set("success_url", `${input.origin}/payment/success?session_id={CHECKOUT_SESSION_ID}`)
-  params.set("cancel_url", `${input.origin}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`)
-  params.set("customer_email", input.vendorEmail)
-  params.set("client_reference_id", input.vendorId)
-  params.set("metadata[vendorId]", input.vendorId)
-  params.set("metadata[vendorEmail]", input.vendorEmail)
-  if (input.vendorName) {
-    params.set("metadata[vendorName]", input.vendorName)
-  }
-  params.set("metadata[plan]", "premium")
+  const lineItem: Stripe.Checkout.SessionCreateParams.LineItem = priceId
+    ? {
+        price: priceId,
+        quantity: 1,
+      }
+    : {
+        price_data: {
+          currency: "usd",
+          unit_amount: PREMIUM_PLAN_PRICE_USD * 100,
+          recurring: {
+            interval: "month",
+          },
+          product_data: {
+            name: "WedPlan Premium Plan",
+            description:
+              "Unlimited active wedding services, Premium Vendor badge, and featured placement.",
+          },
+        },
+        quantity: 1,
+      }
 
-  if (priceId) {
-    params.set("mode", "subscription")
-    params.set("line_items[0][price]", priceId)
-    params.set("line_items[0][quantity]", "1")
-    params.set("subscription_data[metadata][vendorId]", input.vendorId)
-    params.set("subscription_data[metadata][vendorEmail]", input.vendorEmail)
-    params.set("subscription_data[metadata][plan]", "premium")
-  } else {
-    params.set("mode", "subscription")
-    params.set("line_items[0][price_data][currency]", "usd")
-    params.set(
-      "line_items[0][price_data][unit_amount]",
-      String(PREMIUM_PLAN_PRICE_USD * 100)
-    )
-    params.set(
-      "line_items[0][price_data][recurring][interval]",
-      "month"
-    )
-    params.set(
-      "line_items[0][price_data][product_data][name]",
-      "WedPlan Premium Plan"
-    )
-    params.set(
-      "line_items[0][price_data][product_data][description]",
-      "Unlimited active wedding services, Premium Vendor badge, and featured placement."
-    )
-    params.set("line_items[0][quantity]", "1")
-    params.set("subscription_data[metadata][vendorId]", input.vendorId)
-    params.set("subscription_data[metadata][vendorEmail]", input.vendorEmail)
-    params.set("subscription_data[metadata][plan]", "premium")
-  }
-
-  const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${secretKey}`,
-      "Content-Type": "application/x-www-form-urlencoded",
+  const session = await client.checkout.sessions.create({
+    mode: "subscription",
+    customer_email: input.vendorEmail,
+    client_reference_id: input.vendorId,
+    success_url: `${input.origin}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${input.origin}/payment/cancel?session_id={CHECKOUT_SESSION_ID}`,
+    line_items: [lineItem],
+    metadata: {
+      vendorId: input.vendorId,
+      vendorEmail: input.vendorEmail,
+      ...(input.vendorName ? { vendorName: input.vendorName } : {}),
+      plan: "premium",
     },
-    body: params.toString(),
+    subscription_data: {
+      metadata: {
+        vendorId: input.vendorId,
+        vendorEmail: input.vendorEmail,
+        plan: "premium",
+      },
+    },
   })
 
-  const payload = (await response.json().catch(() => null)) as
-    | {
-        id?: string
-        url?: string
-        customer?: string | null
-        subscription?: string | null
-        error?: { message?: string }
-      }
-    | null
-
-  if (!response.ok || !payload?.id || !payload?.url) {
-    throw new Error(
-      payload?.error?.message || "Failed to create Stripe Checkout session."
-    )
+  if (!session.url) {
+    throw new Error("Stripe Checkout session URL was not returned.")
   }
 
   return {
-    id: payload.id,
-    url: payload.url,
-    customer: payload.customer,
-    subscription: payload.subscription,
+    id: session.id,
+    url: session.url,
+    customer: typeof session.customer === "string" ? session.customer : null,
+    subscription:
+      typeof session.subscription === "string" ? session.subscription : null,
   }
 }
 
 export async function cancelStripeSubscription(stripeSubscriptionId: string) {
-  const secretKey = getStripeSecretKey()
-  const response = await fetch(
-    `https://api.stripe.com/v1/subscriptions/${encodeURIComponent(stripeSubscriptionId)}`,
-    {
-      method: "DELETE",
-      headers: {
-        Authorization: `Bearer ${secretKey}`,
-      },
-    }
-  )
-
-  const payload = (await response.json().catch(() => null)) as {
-    id?: string
-    status?: string
-    error?: { message?: string }
-  } | null
-
-  if (!response.ok) {
-    throw new Error(
-      payload?.error?.message || "Failed to cancel Stripe subscription."
-    )
-  }
-
-  return payload
+  const client = getStripeClient()
+  return client.subscriptions.cancel(stripeSubscriptionId)
 }
 
-export function verifyStripeWebhookSignature(
+export function constructStripeWebhookEvent(
   rawBody: string,
-  signatureHeader: string | null,
-  webhookSecret: string,
-  toleranceSeconds = 300
-): boolean {
+  signatureHeader: string,
+  webhookSecret: string
+): Stripe.Event {
   assertServerSide()
-  if (!signatureHeader || !webhookSecret) return false
-
-  const parts = signatureHeader.split(",").map((part) => part.trim())
-  const timestampPart = parts.find((p) => p.startsWith("t="))
-  const v1Signatures = parts
-    .filter((p) => p.startsWith("v1="))
-    .map((p) => p.slice(3))
-
-  if (!timestampPart || v1Signatures.length === 0) return false
-
-  const timestamp = Number.parseInt(timestampPart.slice(2), 10)
-  if (!Number.isFinite(timestamp)) return false
-
-  const nowSeconds = Math.floor(Date.now() / 1000)
-  if (Math.abs(nowSeconds - timestamp) > toleranceSeconds) {
-    return false
-  }
-
-  const signedPayload = `${timestamp}.${rawBody}`
-  const expected = crypto
-    .createHmac("sha256", webhookSecret)
-    .update(signedPayload, "utf8")
-    .digest("hex")
-
-  const expectedBuffer = Buffer.from(expected, "hex")
-  return v1Signatures.some((sig) => {
-    try {
-      const sigBuffer = Buffer.from(sig, "hex")
-      return (
-        sigBuffer.length === expectedBuffer.length &&
-        crypto.timingSafeEqual(sigBuffer, expectedBuffer)
-      )
-    } catch {
-      return false
-    }
-  })
+  const client = stripe ?? new Stripe("sk_test_webhook_verifier_placeholder")
+  return client.webhooks.constructEvent(rawBody, signatureHeader, webhookSecret)
 }

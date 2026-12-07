@@ -125,8 +125,28 @@ export default function VendorSubscriptionPage() {
 
   React.useEffect(() => {
     if (sessionLoading || role !== "vendor") return
-    loadSubscription()
-  }, [loadSubscription, role, sessionLoading])
+    let active = true
+    getVendorSubscription()
+      .then((data) => {
+        if (!active) return
+        setSummary(data)
+        setErrorMsg(null)
+      })
+      .catch((err: unknown) => {
+        if (!active) return
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Failed to load subscription details."
+        )
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [role, sessionLoading])
 
   const handleUpgrade = async () => {
     setCheckoutLoading(true)

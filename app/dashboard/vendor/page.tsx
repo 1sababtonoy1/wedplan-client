@@ -13,6 +13,10 @@ import {
 import { useSession } from "@/lib/auth-client"
 import { getVendorBookings, type BookingRecord } from "@/lib/actions/bookings"
 import { getJobs, type JobRecord } from "@/lib/actions/jobs"
+import {
+  getVendorSubscription,
+  type VendorSubscriptionSummary,
+} from "@/lib/actions/subscription"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -29,6 +33,8 @@ export default function VendorDashboardPage() {
 
   const [services, setServices] = React.useState<JobRecord[]>([])
   const [bookings, setBookings] = React.useState<BookingRecord[]>([])
+  const [subscription, setSubscription] =
+    React.useState<VendorSubscriptionSummary | null>(null)
 
   React.useEffect(() => {
     if (sessionLoading || (!vendorEmail && !vendorId)) return
@@ -36,9 +42,10 @@ export default function VendorDashboardPage() {
     let active = true
     const loadOverview = async () => {
       try {
-        const [jobsData, bookingsData] = await Promise.all([
+        const [jobsData, bookingsData, subData] = await Promise.all([
           vendorEmail ? getJobs(vendorEmail) : Promise.resolve([]),
           getVendorBookings(vendorEmail || "", vendorId),
+          getVendorSubscription().catch(() => null),
         ])
         if (!active) return
         const vendorServices = vendorEmail
@@ -48,6 +55,7 @@ export default function VendorDashboardPage() {
           : jobsData
         setServices(vendorServices)
         setBookings(bookingsData)
+        setSubscription(subData)
       } catch {
         // Keep zero counts on failure
       }
@@ -58,6 +66,12 @@ export default function VendorDashboardPage() {
       active = false
     }
   }, [sessionLoading, vendorEmail, vendorId])
+
+  const isPremium = subscription?.isPremium ?? false
+  const freeLimit = subscription?.freeLimit ?? 3
+  const activeServiceCount =
+    subscription?.activeServicesCount ??
+    services.filter((s) => s.isActive !== false).length
 
   const totalServicesCount = services.length
   const approvedActiveCount = services.filter(
@@ -144,13 +158,20 @@ export default function VendorDashboardPage() {
             <CardTitle className="flex items-center gap-2 font-serif text-lg">
               <Crown className="size-4 text-amber-500" />
               <span>Current Subscription Plan</span>
-              <span className="rounded-full border border-border bg-background px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground">
-                Free Plan
+              <span
+                className={
+                  isPremium
+                    ? "rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 font-sans text-xs font-medium text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "rounded-full border border-border bg-background px-2.5 py-0.5 font-sans text-xs font-medium text-muted-foreground"
+                }
+              >
+                {isPremium ? "Premium Plan" : "Free Plan"}
               </span>
             </CardTitle>
             <CardDescription className="mt-1">
-              Free Plan allows up to 3 active wedding services. Upgrade to
-              Premium for unlimited services.
+              {isPremium
+                ? `Your Premium Vendor subscription is active (${activeServiceCount} active services, unlimited allowed).`
+                : `Free Plan allows up to ${freeLimit} active wedding services (${activeServiceCount}/${freeLimit} used). Upgrade to Premium for unlimited services.`}
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -165,7 +186,7 @@ export default function VendorDashboardPage() {
                 size="sm"
                 className="bg-[#881c36] text-white hover:bg-[#72162c]"
               >
-                Upgrade to Premium
+                {isPremium ? "Manage Subscription" : "Upgrade to Premium"}
               </Button>
             </Link>
           </div>

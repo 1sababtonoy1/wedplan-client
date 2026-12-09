@@ -36,12 +36,34 @@ export async function findVendorUserDoc(db: Db, identity: VendorIdentity) {
   return db.collection("user").findOne({ $or: filters })
 }
 
+export function isUserDocBlocked(userDoc: Record<string, unknown> | null): boolean {
+  if (!userDoc) return false
+  return userDoc.blocked === true || userDoc.banned === true
+}
+
+export async function isSessionUserBlocked(
+  db: Db,
+  session: Awaited<ReturnType<typeof getServerSession>>
+): Promise<boolean> {
+  if (!session?.user) return false
+  const sUser = session.user as Record<string, unknown>
+  if (sUser.blocked === true || sUser.banned === true) return true
+  const userDoc = await findVendorUserDoc(db, {
+    vendorId: session.user.id,
+    vendorEmail: session.user.email,
+  })
+  return isUserDocBlocked(userDoc)
+}
+
 export function isSubscriptionExpired(userDoc: Record<string, unknown> | null) {
   if (!userDoc) return false
+  const rawPeriodEnd = userDoc.currentPeriodEnd ?? userDoc.subscriptionExpiresAt
   const expiresAt =
-    typeof userDoc.subscriptionExpiresAt === "string"
-      ? userDoc.subscriptionExpiresAt
-      : ""
+    rawPeriodEnd instanceof Date
+      ? rawPeriodEnd.toISOString()
+      : typeof rawPeriodEnd === "string"
+        ? rawPeriodEnd
+        : ""
   if (!expiresAt) return false
   const ts = new Date(expiresAt).getTime()
   return Number.isFinite(ts) && ts <= Date.now()
@@ -49,10 +71,16 @@ export function isSubscriptionExpired(userDoc: Record<string, unknown> | null) {
 
 export function isVendorPremiumActive(userDoc: Record<string, unknown> | null) {
   if (!userDoc) return false
-  if (userDoc.subscriptionPlan !== "premium") return false
-  if (userDoc.subscriptionStatus !== "active") return false
   if (isSubscriptionExpired(userDoc)) return false
-  return true
+  if (userDoc.premium === true) return true
+  if (
+    userDoc.subscriptionPlan === "premium" &&
+    (userDoc.subscriptionStatus === "active" ||
+      userDoc.subscriptionStatus === "trialing")
+  ) {
+    return true
+  }
+  return false
 }
 
 export async function syncVendorSubscriptionExpiry(
@@ -62,15 +90,17 @@ export async function syncVendorSubscriptionExpiry(
   const userDoc = await findVendorUserDoc(db, identity)
   if (!userDoc) return null
 
-  if (
-    userDoc.subscriptionPlan === "premium" &&
-    userDoc.subscriptionStatus === "active" &&
-    isSubscriptionExpired(userDoc)
-  ) {
+  const wasPremium =
+    userDoc.premium === true ||
+    (userDoc.subscriptionPlan === "premium" &&
+      userDoc.subscriptionStatus === "active")
+
+  if (wasPremium && isSubscriptionExpired(userDoc)) {
     await db.collection("user").updateOne(
       { _id: userDoc._id },
       {
         $set: {
+          premium: false,
           subscriptionPlan: "free",
           subscriptionStatus: "expired",
           updatedAt: new Date(),
@@ -79,6 +109,7 @@ export async function syncVendorSubscriptionExpiry(
     )
     return {
       ...userDoc,
+      premium: false,
       subscriptionPlan: "free",
       subscriptionStatus: "expired",
     }
@@ -127,6 +158,7 @@ export async function updateVendorSubscriptionRecord(
   if (!userDoc) return null
 
   const $set: Record<string, unknown> = {
+    premium: updates.subscriptionPlan === "premium",
     subscriptionPlan: updates.subscriptionPlan,
     subscriptionStatus: updates.subscriptionStatus,
     updatedAt: new Date(),

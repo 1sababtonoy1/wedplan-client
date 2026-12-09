@@ -117,6 +117,11 @@ export async function cancelStripeSubscription(stripeSubscriptionId: string) {
   return client.subscriptions.cancel(stripeSubscriptionId)
 }
 
+export async function retrieveStripeCheckoutSession(sessionId: string) {
+  const client = getStripeClient()
+  return client.checkout.sessions.retrieve(sessionId)
+}
+
 export function constructStripeWebhookEvent(
   rawBody: string,
   signatureHeader: string,

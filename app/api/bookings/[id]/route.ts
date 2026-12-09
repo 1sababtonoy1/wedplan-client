@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { ObjectId } from "mongodb"
 import { getDb } from "@/lib/db"
+import { getServerSession, isSessionUserBlocked } from "@/lib/subscription-db"
 
 const ALLOWED_STATUSES = new Set(["accepted", "rejected", "cancelled"])
 
@@ -9,6 +10,21 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const session = await getServerSession(request.headers)
+    if (!session?.user) {
+      return NextResponse.json(
+        { error: "Authentication required." },
+        { status: 401 }
+      )
+    }
+
+    const db = await getDb()
+    if (await isSessionUserBlocked(db, session)) {
+      return NextResponse.json(
+        { error: "Your account has been blocked by an administrator." },
+        { status: 403 }
+      )
+    }
     const { id } = await params
     if (!ObjectId.isValid(id)) {
       return NextResponse.json({ error: "Invalid booking ID." }, { status: 400 })
@@ -31,7 +47,6 @@ export async function PATCH(
       )
     }
 
-    const db = await getDb()
     const existing = await db
       .collection("bookings")
       .findOne({ _id: new ObjectId(id) })

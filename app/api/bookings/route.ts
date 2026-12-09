@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { ObjectId } from "mongodb"
 import { getDb } from "@/lib/db"
+import { getServerSession, isSessionUserBlocked } from "@/lib/subscription-db"
 
 function escapeRegex(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -80,6 +81,22 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(request.headers)
+    if (!session?.user) {
+      return NextResponse.json(
+        { error: "Please sign in to send a booking request." },
+        { status: 401 }
+      )
+    }
+
+    const db = await getDb()
+    if (await isSessionUserBlocked(db, session)) {
+      return NextResponse.json(
+        { error: "Your account has been blocked by an administrator." },
+        { status: 403 }
+      )
+    }
+
     const body = await request.json()
 
     const serviceId =
@@ -99,8 +116,6 @@ export async function POST(request: Request) {
         { status: 400 }
       )
     }
-
-    const db = await getDb()
 
     // Authoritatively resolve vendor info from the service record when available
     let vendorName =

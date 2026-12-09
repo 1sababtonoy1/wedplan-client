@@ -1,10 +1,22 @@
 import { NextResponse } from "next/server"
+import { getDb } from "@/lib/db"
+import { getServerSession, isSessionUserBlocked } from "@/lib/subscription-db"
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5MB
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"])
 
 export async function POST(request: Request) {
   try {
+    const session = await getServerSession(request.headers)
+    if (session?.user) {
+      const db = await getDb()
+      if (await isSessionUserBlocked(db, session)) {
+        return NextResponse.json(
+          { error: "Your account has been blocked by an administrator." },
+          { status: 403 }
+        )
+      }
+    }
     const apiKey = process.env.IMGBB_API_KEY
     if (!apiKey) {
       return NextResponse.json(

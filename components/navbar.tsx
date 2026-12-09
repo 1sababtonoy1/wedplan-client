@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Sparkles,
   Compass,
+  Crown,
 } from "lucide-react"
 
 import { useSession, signOut } from "@/lib/auth-client"
@@ -67,6 +68,11 @@ export function Navbar() {
       : user?.role === "admin"
       ? "admin"
       : "customer"
+  const isPremiumVendor =
+    userRole === "vendor" &&
+    (user?.premium === true ||
+      (user?.subscriptionPlan === "premium" &&
+        user?.subscriptionStatus === "active"))
   const roleBadge = {
     customer: {
       label: "Customer",
@@ -229,6 +235,12 @@ export function Navbar() {
                 >
                   {roleBadge.label}
                 </span>
+                {isPremiumVendor && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold leading-none text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                    <Crown className="size-2.5 text-amber-600" />
+                    Premium
+                  </span>
+                )}
                 <ChevronDown className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]:rotate-180" />
               </DropdownMenuTrigger>
 

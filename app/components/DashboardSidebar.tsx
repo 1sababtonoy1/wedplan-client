@@ -1,5 +1,6 @@
 "use client"
 
+import * as React from "react"
 import {
   Sidebar,
   SidebarContent,
@@ -14,6 +15,7 @@ import {
   SidebarMenuSkeleton,
 } from "@/components/ui/sidebar"
 import { useSession } from "@/lib/auth-client"
+import { getVendorSubscription } from "@/lib/actions/subscription"
 import {
   Briefcase,
   Calendar,
@@ -142,10 +144,30 @@ export function DashboardSidebar() {
     session?.user?.role === "vendor" || session?.user?.role === "admin"
       ? session.user.role
       : "customer"
+
+  const [fetchedPremium, setFetchedPremium] = React.useState<boolean | null>(null)
+
+  React.useEffect(() => {
+    if (role !== "vendor") return
+    let active = true
+    getVendorSubscription()
+      .then((data) => {
+        if (active) setFetchedPremium(Boolean(data.isPremium))
+      })
+      .catch(() => {
+        // Ignore silent fetch error and fall back to session claim
+      })
+    return () => {
+      active = false
+    }
+  }, [pathname, role])
+
+  const sessionPremium =
+    session?.user?.premium === true ||
+    (session?.user?.subscriptionPlan === "premium" &&
+      session?.user?.subscriptionStatus === "active")
   const isPremiumVendor =
-    role === "vendor" &&
-    session?.user?.subscriptionPlan === "premium" &&
-    session?.user?.subscriptionStatus === "active"
+    role === "vendor" && (fetchedPremium ?? sessionPremium)
   const businessName =
     role === "vendor" && typeof session?.user?.businessName === "string"
       ? session.user.businessName

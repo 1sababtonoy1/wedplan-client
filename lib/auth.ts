@@ -1,6 +1,9 @@
-import { betterAuth } from "better-auth";
-import { MongoClient } from "mongodb";
+import { betterAuth, APIError } from "better-auth";
+import { MongoClient, ObjectId } from "mongodb";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
+import {admin} from "better-auth/plugins"
+
+
 const client = new MongoClient(process.env.BETTER_AUTH_DB_URI as string);
 const db = client.db('wedplandb');
 
@@ -41,9 +44,24 @@ export const auth = betterAuth({
         defaultValue: "free",
         input: false,
       },
+      premium: {
+        type: "boolean",
+        defaultValue: false,
+        input: false,
+      },
       subscriptionStatus: {
         type: "string",
         defaultValue: "inactive",
+        input: false,
+      },
+      cancelAtPeriodEnd: {
+        type: "boolean",
+        defaultValue: false,
+        input: false,
+      },
+      currentPeriodEnd: {
+        type: "string",
+        required: false,
         input: false,
       },
       stripeCustomerId: {
@@ -57,6 +75,16 @@ export const auth = betterAuth({
         input: false,
       },
       subscriptionExpiresAt: {
+        type: "string",
+        required: false,
+        input: false,
+      },
+      blocked: {
+        type: "boolean",
+        defaultValue: false,
+        input: false,
+      },
+      blockedAt: {
         type: "string",
         required: false,
         input: false,
@@ -82,6 +110,25 @@ export const auth = betterAuth({
         },
       },
     },
+    session: {
+      create: {
+        before: async (session) => {
+          const userFilters: Record<string, unknown>[] = [{ id: session.userId }];
+          if (ObjectId.isValid(session.userId)) {
+            userFilters.push({ _id: new ObjectId(session.userId) });
+          } else {
+            userFilters.push({ _id: session.userId });
+          }
+          const userDoc = await db.collection("user").findOne({ $or: userFilters });
+          if (userDoc?.blocked === true || userDoc?.banned === true) {
+            throw new APIError("FORBIDDEN", {
+              message: "Your account has been blocked by an administrator.",
+            });
+          }
+          return { data: session };
+        },
+      },
+    },
   },
   socialProviders: {
         google: { 
@@ -89,6 +136,9 @@ export const auth = betterAuth({
             clientSecret: process.env.GOOGLE_CLIENT_SECRET as string, 
         }, 
     },
+    plugins:[
+      admin(),
+    ],
   database: mongodbAdapter(db, {
     client,
   }),

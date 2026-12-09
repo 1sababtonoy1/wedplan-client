@@ -7,6 +7,7 @@ import {
 } from "@/lib/stripe"
 import {
   getServerSession,
+  isSessionUserBlocked,
   isVendorPremiumActive,
   syncVendorSubscriptionExpiry,
 } from "@/lib/subscription-db"
@@ -30,6 +31,12 @@ export async function POST(request: Request) {
     const vendorName = session.user.name || ""
 
     const db = await getDb()
+    if (await isSessionUserBlocked(db, session)) {
+      return NextResponse.json(
+        { error: "Your account has been blocked by an administrator." },
+        { status: 403 }
+      )
+    }
     const userDoc = await syncVendorSubscriptionExpiry(db, {
       vendorId,
       vendorEmail,

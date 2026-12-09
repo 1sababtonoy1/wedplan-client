@@ -5,6 +5,7 @@ import {
   canPublishActiveService,
   countVendorActiveServices,
   getServerSession,
+  isSessionUserBlocked,
   isVendorPremiumActive,
   syncVendorSubscriptionExpiry,
 } from "@/lib/subscription-db"
@@ -27,6 +28,12 @@ export async function GET(request: Request) {
     const vendorEmail = session.user.email
 
     const db = await getDb()
+    if (await isSessionUserBlocked(db, session)) {
+      return NextResponse.json(
+        { error: "Your account has been blocked by an administrator." },
+        { status: 403 }
+      )
+    }
     const userDoc = await syncVendorSubscriptionExpiry(db, {
       vendorId,
       vendorEmail,
@@ -41,11 +48,23 @@ export async function GET(request: Request) {
     const txDocs = await db
       .collection("transactions")
       .find({
-        $or: [{ vendorEmail }, ...(vendorId ? [{ vendorId }] : [])],
+        $or: [
+          { vendorEmail },
+          ...(vendorId ? [{ vendorId }, { userId: vendorId }] : []),
+        ],
       })
       .sort({ createdAt: -1 })
       .limit(20)
       .toArray()
+
+    const currentPeriodEnd =
+      userDoc?.currentPeriodEnd instanceof Date
+        ? userDoc.currentPeriodEnd.toISOString()
+        : typeof userDoc?.currentPeriodEnd === "string"
+          ? userDoc.currentPeriodEnd
+          : typeof userDoc?.subscriptionExpiresAt === "string"
+            ? userDoc.subscriptionExpiresAt
+            : null
 
     // Return sanitized transaction history without exposing internal Stripe IDs
     const transactions = txDocs.map((doc) => ({
@@ -56,10 +75,17 @@ export async function GET(request: Request) {
       currency: typeof doc.currency === "string" ? doc.currency : "usd",
       status: typeof doc.status === "string" ? doc.status : "pending",
       createdAt:
-        typeof doc.createdAt === "string"
-          ? doc.createdAt
-          : new Date().toISOString(),
-      paidAt: typeof doc.paidAt === "string" ? doc.paidAt : undefined,
+        doc.createdAt instanceof Date
+          ? doc.createdAt.toISOString()
+          : typeof doc.createdAt === "string"
+            ? doc.createdAt
+            : new Date().toISOString(),
+      paidAt:
+        doc.paidAt instanceof Date
+          ? doc.paidAt.toISOString()
+          : typeof doc.paidAt === "string"
+            ? doc.paidAt
+            : null,
     }))
 
     return NextResponse.json({
@@ -76,10 +102,9 @@ export async function GET(request: Request) {
         activeServicesCount
       ),
       stripeConfigured: isStripeConfigured(),
-      subscriptionExpiresAt:
-        typeof userDoc?.subscriptionExpiresAt === "string"
-          ? userDoc.subscriptionExpiresAt
-          : null,
+      cancelAtPeriodEnd: Boolean(userDoc?.cancelAtPeriodEnd),
+      currentPeriodEnd,
+      subscriptionExpiresAt: currentPeriodEnd,
       transactions,
     })
   } catch (error) {

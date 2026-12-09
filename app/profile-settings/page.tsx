@@ -4,6 +4,7 @@ import * as React from "react"
 import { Camera, Crown, Loader2, Save } from "lucide-react"
 import { toast } from "sonner"
 import { authClient, useSession } from "@/lib/auth-client"
+import { getVendorSubscription } from "@/lib/actions/subscription"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import {
@@ -57,6 +58,29 @@ export default function ProfileSettingsPage() {
   const [imageDraft, setImageDraft] = React.useState<string | null>(null)
   const [isUploading, setIsUploading] = React.useState(false)
   const [isSaving, setIsSaving] = React.useState(false)
+  const [fetchedPremium, setFetchedPremium] = React.useState<boolean | null>(null)
+
+  React.useEffect(() => {
+    if (userRole !== "vendor") return
+    let active = true
+    getVendorSubscription()
+      .then((data) => {
+        if (active) setFetchedPremium(Boolean(data.isPremium))
+      })
+      .catch(() => {
+        // Fall back to session field
+      })
+    return () => {
+      active = false
+    }
+  }, [userRole])
+
+  const sessionPremium =
+    user?.premium === true ||
+    (user?.subscriptionPlan === "premium" &&
+      user?.subscriptionStatus === "active")
+  const isPremiumVendor =
+    userRole === "vendor" && (fetchedPremium ?? sessionPremium)
 
   const fileInputRef = React.useRef<HTMLInputElement>(null)
 
@@ -182,14 +206,12 @@ export default function ProfileSettingsPage() {
             >
               {roleBadge.label}
             </span>
-            {userRole === "vendor" &&
-              user?.subscriptionPlan === "premium" &&
-              user?.subscriptionStatus === "active" && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                  <Crown className="size-3 text-amber-600" />
-                  Premium Subscriber
-                </span>
-              )}
+            {isPremiumVendor && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                <Crown className="size-3 text-amber-600" />
+                Premium Subscriber
+              </span>
+            )}
           </div>
         </CardHeader>
 

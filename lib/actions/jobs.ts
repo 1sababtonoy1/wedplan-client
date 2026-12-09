@@ -20,37 +20,40 @@ export interface JobRecord extends JobFormData {
 
 const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
 
-async function fetchWithFallback(path: string, init?: RequestInit) {
+async function fetchWithFallback(
+  path: string,
+  init?: RequestInit,
+  fallbackPath?: string
+) {
   try {
-    const response = await fetch(`${BASE_URL}${path}`, init)
-    if (response.status === 403 || response.status === 404) {
-      return await fetch(`/api${path}`, init)
+    const response = await fetch(`${BASE_URL}${path}`, {
+      ...init,
+      credentials: "include",
+    })
+    const isNonJson403 =
+      response.status === 403 &&
+      !(response.headers.get("content-type") || "").includes("application/json")
+    if (response.status === 404 || isNonJson403) {
+      return await fetch(fallbackPath || `/api${path}`, init)
     }
     return response
   } catch {
-    return await fetch(`/api${path}`, init)
+    return await fetch(fallbackPath || `/api${path}`, init)
   }
 }
 
 export const createJob = async (data: JobFormData) => {
-  const response = await fetchWithFallback("/jobs", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
+  const { ok, result } = await runProtectedMutation("/jobs", "POST", {
       ...data,
       images: data.images ?? [],
-    }),
   })
-
-  const result = await response.json().catch(() => null)
-
-  if (!response.ok) {
+  if (!ok) {
     const err = new Error(
       result?.message || result?.error || "Failed to save service to database."
     ) as Error & { upgradeRequired?: boolean }
-    if (result?.upgradeRequired) err.upgradeRequired = true
+    if (result?.upgradeRequired || result?.code === "PREMIUM_REQUIRED") {
+      err.upgradeRequired = true
+    }
     throw err
   }
 
@@ -176,12 +179,23 @@ export const getJobsPaginated = async (
 export const getJobs = async (
   paramsOrEmail?: string | JobsQueryParams
 ): Promise<JobRecord[]> => {
-  const params: JobsQueryParams | undefined =
-    typeof paramsOrEmail === "string"
-      ? { vendorEmail: paramsOrEmail }
-      : paramsOrEmail
+  if (typeof paramsOrEmail === "string") {
+    const fallbackPath = `/api/jobs?vendorEmail=${encodeURIComponent(paramsOrEmail)}`
+    const response = await fetchWithFallback(
+      "/jobs/mine",
+      { cache: "no-store" },
+      fallbackPath
+    )
+    const payload = await response.json().catch(() => null)
+    if (!response.ok) {
+      throw new Error(
+        payload?.message || payload?.error || "Failed to load services."
+      )
+    }
+    return extractJobList(payload)
+  }
 
-  const data = await getJobsPaginated(params)
+  const data = await getJobsPaginated(paramsOrEmail)
   return data.result
 }
 
@@ -205,20 +219,15 @@ export const updateJob = async (
   id: string,
   data: Partial<JobFormData>
 ): Promise<JobRecord> => {
-  const response = await fetchWithFallback(`/jobs/${id}`, {
-    method: "PATCH",
-    headers: {
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(data),
-  })
-
-  const result = await response.json().catch(() => null)
-
-  if (!response.ok) {
-    throw new Error(
+  const { ok, result } = await runProtectedMutation(`/jobs/${id}`, "PATCH", data)
+  if (!ok) {
+    const err = new Error(
       result?.message || result?.error || "Failed to update service."
-    )
+    ) as Error & { upgradeRequired?: boolean }
+    if (result?.upgradeRequired || result?.code === "PREMIUM_REQUIRED") {
+      err.upgradeRequired = true
+    }
+    throw err
   }
 
   return result?.data ?? result
@@ -232,14 +241,8 @@ export interface DeleteJobResponse {
 }
 
 export const deleteJob = async (id: string): Promise<DeleteJobResponse> => {
-  const response = await fetchWithFallback(`/jobs/${id}`, {
-    method: "DELETE",
-  })
-
-  const result: (DeleteJobResponse & { message?: string; error?: string }) | null =
-    await response.json().catch(() => null)
-
-  if (!response.ok) {
+  const { ok, result } = await runProtectedMutation(`/jobs/${id}`, "DELETE")
+  if (!ok) {
     throw new Error(
       result?.message || result?.error || "Failed to delete service."
     )
@@ -251,3 +254,4 @@ export const deleteJob = async (id: string): Promise<DeleteJobResponse> => {
 
   return result ?? { acknowledged: true, deletedCount: 1 }
 }
+import { runProtectedMutation } from "@/lib/actions/protected-mutation"

@@ -5,6 +5,7 @@ import {
   canPublishActiveService,
   countVendorActiveServices,
   getServerSession,
+  isSessionUserBlocked,
   isVendorPremiumActive,
   syncVendorSubscriptionExpiry,
 } from "@/lib/subscription-db"
@@ -158,6 +159,13 @@ export async function POST(request: Request) {
     const isActive = typeof body?.isActive === "boolean" ? body.isActive : true
 
     const db = await getDb()
+
+    if (session?.user && (await isSessionUserBlocked(db, session))) {
+      return NextResponse.json(
+        { error: "Your account has been blocked by an administrator." },
+        { status: 403 }
+      )
+    }
 
     if (isActive && (vendorId || vendorEmail)) {
       const userDoc = await syncVendorSubscriptionExpiry(db, {

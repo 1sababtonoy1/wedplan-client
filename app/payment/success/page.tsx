@@ -104,7 +104,7 @@ function PaymentSuccessContent() {
     let attempts = 0
     const timer = setInterval(() => {
       attempts += 1
-      if (attempts > 5) {
+      if (attempts > 12) {
         clearInterval(timer)
         return
       }
@@ -119,7 +119,7 @@ function PaymentSuccessContent() {
         .catch(() => {
           // Keep polling until max attempts
         })
-    }, 2000)
+    }, 1500)
 
     return () => clearInterval(timer)
   }, [refetch, role, sessionId, sessionLoading, txStatus?.status])

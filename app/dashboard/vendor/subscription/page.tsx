@@ -92,7 +92,7 @@ function getTxStatusBadge(status: string) {
 }
 
 export default function VendorSubscriptionPage() {
-  const { data: session, isPending: sessionLoading } = useSession()
+  const { data: session, isPending: sessionLoading, refetch } = useSession()
   const role = session?.user?.role
 
   const [summary, setSummary] =
@@ -181,7 +181,7 @@ export default function VendorSubscriptionPage() {
       const res = await cancelVendorSubscription()
       toast.success(res.message)
       setCancelOpen(false)
-      await loadSubscription()
+      await Promise.all([loadSubscription(), refetch?.()])
     } catch (err: unknown) {
       toast.error(
         err instanceof Error ? err.message : "Failed to cancel subscription."
@@ -225,6 +225,8 @@ export default function VendorSubscriptionPage() {
   }
 
   const isPremium = summary?.isPremium ?? false
+  const cancelAtPeriodEnd = summary?.cancelAtPeriodEnd ?? false
+  const periodEndDate = summary?.currentPeriodEnd || summary?.subscriptionExpiresAt
   const activeCount = summary?.activeServicesCount ?? 0
   const freeLimit = summary?.freeLimit ?? 3
   const transactions = summary?.transactions ?? []
@@ -296,14 +298,23 @@ export default function VendorSubscriptionPage() {
           </div>
 
           {isPremium ? (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setCancelOpen(true)}
-              className="rounded-lg border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
-            >
-              Cancel Subscription
-            </Button>
+            cancelAtPeriodEnd ? (
+              <span className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-900 dark:bg-amber-950/50 dark:text-amber-200">
+                Cancels{" "}
+                {periodEndDate
+                  ? `on ${formatTxDate(periodEndDate)}`
+                  : "at period end"}
+              </span>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setCancelOpen(true)}
+                className="rounded-lg border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+              >
+                Cancel Subscription
+              </Button>
+            )
           ) : (
             <Button
               type="button"

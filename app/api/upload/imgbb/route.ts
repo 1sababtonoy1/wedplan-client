@@ -17,10 +17,19 @@ export async function POST(request: Request) {
         )
       }
     }
-    const apiKey = process.env.IMGBB_API_KEY
+    const apiKey = (
+      process.env.IMGBB_API_KEY ||
+      process.env.NEXT_PUBLIC_IMAGEBB_API_KEY ||
+      process.env.NEXT_PUBLIC_IMGBB_API_KEY ||
+      process.env.IMAGEBB_API_KEY ||
+      ""
+    ).trim()
     if (!apiKey) {
       return NextResponse.json(
-        { error: "ImgBB API key is not configured. Please add IMGBB_API_KEY to .env." },
+        {
+          error:
+            "ImgBB API key is not configured. Please add IMGBB_API_KEY or NEXT_PUBLIC_IMAGEBB_API_KEY to .env.",
+        },
         { status: 503 }
       )
     }

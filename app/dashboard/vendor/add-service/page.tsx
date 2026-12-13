@@ -83,9 +83,14 @@ export default function AddServicePage() {
     }
   }, [session?.user?.role])
 
+  const sessionPremium =
+    session?.user?.premium === true ||
+    (session?.user?.subscriptionPlan === "premium" &&
+      session?.user?.subscriptionStatus === "active")
   const reachedFreeLimit =
     subscription !== null &&
     !subscription.isPremium &&
+    !sessionPremium &&
     subscription.activeServicesCount >= subscription.freeLimit
 
   const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {

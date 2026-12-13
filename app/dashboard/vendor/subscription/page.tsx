@@ -224,7 +224,11 @@ export default function VendorSubscriptionPage() {
     )
   }
 
-  const isPremium = summary?.isPremium ?? false
+  const sessionPremium =
+    session?.user?.premium === true ||
+    (session?.user?.subscriptionPlan === "premium" &&
+      session?.user?.subscriptionStatus === "active")
+  const isPremium = Boolean(summary?.isPremium || sessionPremium)
   const cancelAtPeriodEnd = summary?.cancelAtPeriodEnd ?? false
   const periodEndDate = summary?.currentPeriodEnd || summary?.subscriptionExpiresAt
   const activeCount = summary?.activeServicesCount ?? 0

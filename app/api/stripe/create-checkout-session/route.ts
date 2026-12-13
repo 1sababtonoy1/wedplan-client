@@ -74,9 +74,11 @@ export async function POST(request: Request) {
       origin,
     })
 
-    // Record initial pending transaction; Premium activates only via verified Stripe webhook
+    // Record checkout as pending until a verified Stripe webhook or status check confirms payment.
     await db.collection("transactions").insertOne({
+      key: `session:${checkoutSession.id}`,
       sessionId: checkoutSession.id,
+      userId: vendorId,
       vendorId,
       vendorEmail,
       vendorName,

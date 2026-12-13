@@ -40,6 +40,7 @@ export async function GET(request: Request) {
 
     const vendorId = session.user.id
     const vendorEmail = session.user.email
+    const vendorName = session.user.name || ""
     const db = await getDb()
 
     // Look up transaction strictly scoped to the authenticated vendor
@@ -56,16 +57,21 @@ export async function GET(request: Request) {
       ],
     })
 
-    if (!tx) {
-      return NextResponse.json(
-        { error: "Checkout transaction not found for your vendor account." },
-        { status: 404 }
-      )
-    }
+    let userDoc = await syncVendorSubscriptionExpiry(db, {
+      vendorId,
+      vendorEmail,
+    })
 
-    // If webhook hasn't arrived yet (e.g. local dev without `stripe listen`),
-    // verify directly with Stripe's server API using our secret key — never trust client query flags.
-    if (tx.status === "pending" && isStripeConfigured()) {
+    // Reconcile directly with Stripe's server API if:
+    // - Express created the session without pre-inserting a transaction row (tx === null), OR
+    // - The transaction is still pending, OR
+    // - The transaction is completed but the user document isn't marked Premium yet.
+    const needsStripeVerification =
+      !tx ||
+      tx.status === "pending" ||
+      (tx.status === "completed" && !isVendorPremiumActive(userDoc))
+
+    if (needsStripeVerification && isStripeConfigured()) {
       try {
         const stripeSession = await retrieveStripeCheckoutSession(sessionId)
         const ownerMatches =
@@ -79,15 +85,22 @@ export async function GET(request: Request) {
             stripeSession.customer_email.toLowerCase() ===
               vendorEmail.toLowerCase())
 
+        if (!ownerMatches) {
+          return NextResponse.json(
+            { error: "Checkout session not found for your vendor account." },
+            { status: 404 }
+          )
+        }
+
+        const amount =
+          typeof stripeSession.amount_total === "number"
+            ? Math.round(stripeSession.amount_total / 100)
+            : PREMIUM_PLAN_PRICE_USD
+
         if (
-          ownerMatches &&
           stripeSession.status === "complete" &&
           stripeSession.payment_status === "paid"
         ) {
-          const amount =
-            typeof stripeSession.amount_total === "number"
-              ? Math.round(stripeSession.amount_total / 100)
-              : PREMIUM_PLAN_PRICE_USD
           const stripeCustomerId =
             typeof stripeSession.customer === "string"
               ? stripeSession.customer
@@ -100,21 +113,34 @@ export async function GET(request: Request) {
             Date.now() + 30 * 24 * 60 * 60 * 1000
           ).toISOString()
           const paidAt = new Date().toISOString()
+          const createdAt = tx?.createdAt ?? paidAt
 
           await db.collection("transactions").updateOne(
-            { _id: tx._id },
+            { key: `session:${sessionId}` },
             {
               $set: {
-                stripeCustomerId,
-                stripeSubscriptionId,
+                sessionId,
+                userId: vendorId,
+                vendorId,
+                vendorEmail,
+                vendorName,
+                email: stripeSession.customer_details?.email || vendorEmail,
+                plan: "Premium",
                 amount,
                 currency: stripeSession.currency || "usd",
                 status: "completed",
-                verifiedByWebhook: true,
+                verifiedByWebhook: Boolean(tx?.verifiedByWebhook),
                 verifiedByStripeApi: true,
+                stripeCustomerId,
+                stripeSubscriptionId,
                 paidAt,
               },
-            }
+              $setOnInsert: {
+                key: `session:${sessionId}`,
+                createdAt,
+              },
+            },
+            { upsert: true }
           )
 
           await updateVendorSubscriptionRecord(
@@ -129,33 +155,80 @@ export async function GET(request: Request) {
             }
           )
 
+          userDoc = await syncVendorSubscriptionExpiry(db, {
+            vendorId,
+            vendorEmail,
+          })
+
           tx = {
-            ...tx,
+            ...(tx ?? {}),
+            _id: tx?._id ?? (sessionId as never),
+            plan: "Premium",
             amount,
             currency: stripeSession.currency || "usd",
             status: "completed",
-            verifiedByWebhook: true,
+            verifiedByWebhook: Boolean(tx?.verifiedByWebhook),
+            verifiedByStripeApi: true,
+            createdAt,
             paidAt,
           }
-        } else if (ownerMatches && stripeSession.status === "expired") {
-          await db.collection("transactions").updateOne(
-            { _id: tx._id },
-            { $set: { status: "expired", updatedAt: new Date().toISOString() } }
-          )
-          tx = { ...tx, status: "expired" }
+        } else if (stripeSession.status === "expired") {
+          if (tx) {
+            await db.collection("transactions").updateOne(
+              { _id: tx._id },
+              { $set: { status: "expired", updatedAt: new Date().toISOString() } }
+            )
+          }
+          return NextResponse.json({
+            sessionId,
+            plan: "Premium",
+            amount,
+            currency: stripeSession.currency || "usd",
+            status: "expired",
+            verifiedByWebhook: false,
+            verifiedByStripeApi: true,
+            isPremiumActive: isVendorPremiumActive(userDoc),
+            createdAt: new Date(
+              (stripeSession.created || Math.floor(Date.now() / 1000)) * 1000
+            ).toISOString(),
+            paidAt: null,
+          })
+        } else {
+          return NextResponse.json({
+            sessionId,
+            plan: "Premium",
+            amount,
+            currency: stripeSession.currency || "usd",
+            status: "pending",
+            verifiedByWebhook: false,
+            verifiedByStripeApi: false,
+            isPremiumActive: isVendorPremiumActive(userDoc),
+            createdAt: new Date(
+              (stripeSession.created || Math.floor(Date.now() / 1000)) * 1000
+            ).toISOString(),
+            paidAt: null,
+          })
         }
       } catch (stripeErr) {
         console.error(
           "Stripe checkout session verification error:",
           stripeErr
         )
+        if (!tx) {
+          return NextResponse.json(
+            { error: "Unable to retrieve checkout session from Stripe." },
+            { status: 502 }
+          )
+        }
       }
     }
 
-    const userDoc = await syncVendorSubscriptionExpiry(db, {
-      vendorId,
-      vendorEmail,
-    })
+    if (!tx) {
+      return NextResponse.json(
+        { error: "Checkout transaction not found for your vendor account." },
+        { status: 404 }
+      )
+    }
 
     return NextResponse.json({
       sessionId,
@@ -165,6 +238,7 @@ export async function GET(request: Request) {
       currency: typeof tx.currency === "string" ? tx.currency : "usd",
       status: typeof tx.status === "string" ? tx.status : "pending",
       verifiedByWebhook: Boolean(tx.verifiedByWebhook),
+      verifiedByStripeApi: Boolean(tx.verifiedByStripeApi),
       isPremiumActive: isVendorPremiumActive(userDoc),
       createdAt:
         tx.createdAt instanceof Date

@@ -1,3 +1,8 @@
+import {
+  runProtectedFetch,
+  runProtectedMutation,
+} from "@/lib/actions/protected-mutation"
+
 export interface JobFormData {
   name: string
   category: string
@@ -180,19 +185,13 @@ export const getJobs = async (
   paramsOrEmail?: string | JobsQueryParams
 ): Promise<JobRecord[]> => {
   if (typeof paramsOrEmail === "string") {
-    const fallbackPath = `/api/jobs?vendorEmail=${encodeURIComponent(paramsOrEmail)}`
-    const response = await fetchWithFallback(
-      "/jobs/mine",
-      { cache: "no-store" },
-      fallbackPath
-    )
-    const payload = await response.json().catch(() => null)
-    if (!response.ok) {
+    const { ok, result } = await runProtectedFetch("/jobs/mine")
+    if (!ok) {
       throw new Error(
-        payload?.message || payload?.error || "Failed to load services."
+        result?.message || result?.error || "Failed to load services."
       )
     }
-    return extractJobList(payload)
+    return extractJobList(result)
   }
 
   const data = await getJobsPaginated(paramsOrEmail)
@@ -254,4 +253,3 @@ export const deleteJob = async (id: string): Promise<DeleteJobResponse> => {
 
   return result ?? { acknowledged: true, deletedCount: 1 }
 }
-import { runProtectedMutation } from "@/lib/actions/protected-mutation"

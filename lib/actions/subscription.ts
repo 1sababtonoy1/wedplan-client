@@ -1,3 +1,8 @@
+import {
+  runProtectedFetch,
+  runProtectedMutation,
+} from "@/lib/actions/protected-mutation"
+
 export interface TransactionRecord {
   _id: string
   sessionId?: string
@@ -44,12 +49,11 @@ export interface CheckoutSessionStatusResponse {
   currency?: string
   status: string
   verifiedByWebhook: boolean
+  verifiedByStripeApi?: boolean
   isPremiumActive: boolean
   createdAt: string
   paidAt?: string | null
 }
-
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000"
 
 async function fetchPaymentApi(
   expressPath: string,
@@ -57,21 +61,22 @@ async function fetchPaymentApi(
   init?: RequestInit
 ) {
   try {
-    const response = await fetch(`${BASE_URL}${expressPath}`, {
-      ...init,
-      credentials: "include",
-    })
-    const isNonJson403 =
-      response.status === 403 &&
-      !(response.headers.get("content-type") || "").includes("application/json")
-    // Fall back to Next.js API route if Express doesn't have the route or macOS AirTunes intercepts :5000
-    if (
-      isNonJson403 ||
-      (response.status === 404 && !expressPath.startsWith("/payments/status/"))
-    ) {
+    const method = (init?.method || "GET").toUpperCase()
+    const data =
+      typeof init?.body === "string" ? JSON.parse(init.body) : undefined
+    const response = method === "GET"
+      ? await runProtectedFetch(expressPath)
+      : await runProtectedMutation(expressPath, method, data)
+
+    if (response.status === 404 && !expressPath.startsWith("/payments/status/")) {
       return await fetch(nextFallbackPath, init)
     }
-    return response
+
+    return {
+      ok: response.ok,
+      status: response.status,
+      json: async () => response.result,
+    }
   } catch {
     return await fetch(nextFallbackPath, init)
   }
@@ -157,18 +162,35 @@ export async function getCheckoutSessionStatus(
   sessionId: string
 ): Promise<CheckoutSessionStatusResponse> {
   const params = new URLSearchParams({ session_id: sessionId })
+  const nextPath = `/api/stripe/session-status?${params.toString()}`
   const response = await fetchPaymentApi(
     `/payments/status/${encodeURIComponent(sessionId)}`,
-    `/api/stripe/session-status?${params.toString()}`,
+    nextPath,
     { cache: "no-store" }
   )
 
-  const result = await response.json().catch(() => null)
+  const result = (await response.json().catch(() => null)) as
+    | (CheckoutSessionStatusResponse & { message?: string; error?: string })
+    | null
   if (!response.ok) {
     throw new Error(
       result?.message || result?.error || "Failed to verify checkout status."
     )
   }
 
-  return result
+  // If the remote Express backend still reports "pending" (e.g. webhook hasn't arrived on localhost),
+  // verify directly against Stripe through our Next.js server route and reconcile MongoDB.
+  if (result && (result.status === "pending" || !result.isPremiumActive)) {
+    const localVerify = await fetch(nextPath, { cache: "no-store" }).catch(
+      () => null
+    )
+    if (localVerify?.ok) {
+      const verified = (await localVerify
+        .json()
+        .catch(() => null)) as CheckoutSessionStatusResponse | null
+      if (verified) return verified
+    }
+  }
+
+  return result as CheckoutSessionStatusResponse
 }

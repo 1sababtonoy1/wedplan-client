@@ -80,17 +80,22 @@ export default function SignUpPage() {
         body: formData,
       })
       const data = await res.json()
+      const uploadedImageUrl = data?.url
 
-      if (!res.ok || !data?.url) {
+      if (!res.ok || !uploadedImageUrl) {
         setPhotoError(data?.error || "Failed to upload photo to ImgBB.")
         setPreviewUrl("")
         setImageUrl("")
         return
       }
 
-      setImageUrl(data.url)
-    } catch {
-      setPhotoError("Failed to upload photo. You can still create your account without one.")
+      setImageUrl(uploadedImageUrl)
+    } catch (error) {
+      setPhotoError(
+        error instanceof Error
+          ? error.message
+          : "Failed to upload photo. You can still create your account without one."
+      )
       setPreviewUrl("")
       setImageUrl("")
     } finally {
@@ -140,7 +145,7 @@ export default function SignUpPage() {
         name: trimmedName,
         email: email.trim(),
         password,
-        role,
+        signupRole: role,
         ...(role === "vendor" ? { businessName: trimmedBusinessName } : {}),
         ...(imageUrl ? { image: imageUrl } : {}),
         callbackURL: "/",

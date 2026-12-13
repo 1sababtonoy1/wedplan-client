@@ -24,10 +24,14 @@ export async function getToken() {
 }
 
 export async function authFetch(api: string) {
+  const reqHeaders = await headers()
   const token = await getToken()
   const res = await fetch(api, {
     headers: {
       authorization: `Bearer ${token}`,
+      ...(reqHeaders.get("cookie")
+        ? { cookie: reqHeaders.get("cookie") as string }
+        : {}),
     },
   })
 
@@ -39,12 +43,16 @@ export async function authFetch(api: string) {
 }
 
 export const protectedMutation = async (api: string, method: string, data?: unknown)=>{
+const reqHeaders = await headers();
 const token = await getToken();
 const res = await fetch(api, {
   method: method,
   headers: {
     'content-type': 'application/json',
     authorization: `Bearer ${token}`,
+    ...(reqHeaders.get("cookie")
+      ? { cookie: reqHeaders.get("cookie") as string }
+      : {}),
   },
   body: data? JSON.stringify(data): null,
 

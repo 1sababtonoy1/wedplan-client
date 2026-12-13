@@ -41,33 +41,52 @@ export default function VendorDashboardPage() {
 
     let active = true
     const loadOverview = async () => {
-      try {
-        const [jobsData, bookingsData, subData] = await Promise.all([
+      const [jobsResult, bookingsResult, subscriptionResult] =
+        await Promise.allSettled([
           vendorEmail ? getJobs(vendorEmail) : Promise.resolve([]),
           getVendorBookings(vendorEmail || "", vendorId),
-          getVendorSubscription().catch(() => null),
+          getVendorSubscription(),
         ])
-        if (!active) return
+      if (!active) return
+
+      if (jobsResult.status === "fulfilled") {
         const vendorServices = vendorEmail
-          ? jobsData.filter(
-              (item) => !item.vendorEmail || item.vendorEmail === vendorEmail
+          ? jobsResult.value.filter(
+              (item) =>
+                !item.vendorEmail ||
+                item.vendorEmail.toLowerCase() === vendorEmail.toLowerCase()
             )
-          : jobsData
+          : jobsResult.value
         setServices(vendorServices)
-        setBookings(bookingsData)
-        setSubscription(subData)
-      } catch {
-        // Keep zero counts on failure
+      }
+      if (bookingsResult.status === "fulfilled") {
+        setBookings(bookingsResult.value)
+      }
+      if (subscriptionResult.status === "fulfilled") {
+        setSubscription(subscriptionResult.value)
       }
     }
 
     loadOverview()
+
+    const refreshOverview = () => {
+      if (document.visibilityState === "visible") loadOverview()
+    }
+    window.addEventListener("focus", refreshOverview)
+    document.addEventListener("visibilitychange", refreshOverview)
+
     return () => {
       active = false
+      window.removeEventListener("focus", refreshOverview)
+      document.removeEventListener("visibilitychange", refreshOverview)
     }
   }, [sessionLoading, vendorEmail, vendorId])
 
-  const isPremium = subscription?.isPremium ?? false
+  const sessionPremium =
+    session?.user?.premium === true ||
+    (session?.user?.subscriptionPlan === "premium" &&
+      session?.user?.subscriptionStatus === "active")
+  const isPremium = Boolean(subscription?.isPremium || sessionPremium)
   const freeLimit = subscription?.freeLimit ?? 3
   const activeServiceCount =
     subscription?.activeServicesCount ??
@@ -81,7 +100,7 @@ export default function VendorDashboardPage() {
     (b) => (b.status || "").toLowerCase() === "pending"
   ).length
   const acceptedBookingsCount = bookings.filter(
-    (b) => (b.status || "").toLowerCase() === "accepted"
+    (b) => ["accepted", "approved"].includes((b.status || "").toLowerCase())
   ).length
 
   const stats = [

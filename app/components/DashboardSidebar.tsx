@@ -1,19 +1,7 @@
 "use client"
 
 import * as React from "react"
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarFooter,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarMenuSkeleton,
-} from "@/components/ui/sidebar"
+import Link from "next/link"
 import { useSession } from "@/lib/auth-client"
 import { getVendorSubscription } from "@/lib/actions/subscription"
 import {
@@ -160,7 +148,7 @@ export function DashboardSidebar() {
     return () => {
       active = false
     }
-  }, [pathname, role])
+  }, [role])
 
   const sessionPremium =
     session?.user?.premium === true ||
@@ -168,67 +156,65 @@ export function DashboardSidebar() {
       session?.user?.subscriptionStatus === "active")
   const isPremiumVendor =
     role === "vendor" && (fetchedPremium ?? sessionPremium)
-  const businessName =
-    role === "vendor" && typeof session?.user?.businessName === "string"
-      ? session.user.businessName
-      : ""
 
   return (
-    <Sidebar>
-      <SidebarHeader className="px-4 py-3">
-        <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+    <aside className="w-full shrink-0 self-start rounded-2xl border border-border bg-card p-4 shadow-sm lg:sticky lg:top-6 lg:w-64">
+      <header className="border-b border-border pb-4">
+        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           Workspace
         </p>
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-serif text-base font-semibold text-foreground">
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <p className="font-serif text-lg font-semibold text-foreground">
             {portalLabelByRole[role]}
           </p>
           {role === "vendor" && (
             <span
               className={
                 isPremiumVendor
-                  ? "rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"
-                  : "rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-[#881c36] dark:bg-rose-950/60 dark:text-rose-300"
+                  ? "rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-950 dark:text-amber-200"
+                  : "rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-[#881c36] dark:bg-rose-950/60 dark:text-rose-300"
               }
             >
               {isPremiumVendor ? "Premium" : "Free"}
             </span>
           )}
         </div>
-        {businessName && (
-          <p className="truncate text-[11px] text-muted-foreground">
-            {businessName}
-          </p>
-        )}
-      </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
-          <SidebarGroupLabel>Navigation</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {isPending
-                ? Array.from({ length: 4 }).map((_, index) => (
-                    <SidebarMenuItem key={`skeleton-${index}`}>
-                      <SidebarMenuSkeleton showIcon />
-                    </SidebarMenuItem>
-                  ))
-                : menuItemsByRole[role]?.map((item) => (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton
-                        render={<a href={item.url} />}
-                        isActive={pathname === item.url}
-                        className="data-active:bg-[#881c36] data-active:text-white data-active:hover:bg-[#72162c] data-active:hover:text-white"
-                      >
-                        <item.icon />
-                        <span>{item.name}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      </SidebarContent>
-      <SidebarFooter />
-    </Sidebar>
+      </header>
+
+      <nav aria-label="Dashboard navigation" className="pt-4">
+        <p className="mb-3 px-2 text-sm font-medium text-muted-foreground">
+          Navigation
+        </p>
+        <ul className="space-y-1">
+          {isPending
+            ? Array.from({ length: 4 }).map((_, index) => (
+                <li
+                  key={`skeleton-${index}`}
+                  className="h-11 animate-pulse rounded-xl bg-muted"
+                />
+              ))
+            : menuItemsByRole[role]?.map((item) => {
+                const isActive = pathname === item.url
+
+                return (
+                  <li key={item.id}>
+                    <Link
+                      href={item.url}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${
+                        isActive
+                          ? "bg-[#881c36] text-white hover:bg-[#72162c]"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
+                    >
+                      <item.icon className="size-5 shrink-0" />
+                      <span>{item.name}</span>
+                    </Link>
+                  </li>
+                )
+              })}
+        </ul>
+      </nav>
+    </aside>
   )
 }

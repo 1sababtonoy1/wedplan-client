@@ -14,8 +14,8 @@ export const auth = betterAuth({
   },
   user: {
     additionalFields: {
-      role: {
-        type: ["customer", "vendor", "admin"],
+      signupRole: {
+        type: ["customer", "vendor"],
         defaultValue: "customer",
         input: true,
       },
@@ -95,14 +95,15 @@ export const auth = betterAuth({
     user: {
       create: {
         before: async (user) => {
-          const allowedRole = user.role === "vendor" ? "vendor" : "customer";
+          const allowedRole = user.signupRole === "vendor" ? "vendor" : "customer";
           const trimmedBusinessName =
             allowedRole === "vendor" && typeof user.businessName === "string"
               ? user.businessName.trim() || undefined
               : undefined;
+          const { signupRole: _signupRole, ...userData } = user;
           return {
             data: {
-              ...user,
+              ...userData,
               role: allowedRole,
               businessName: trimmedBusinessName,
             },
@@ -132,13 +133,11 @@ export const auth = betterAuth({
   },
   socialProviders: {
         google: { 
-            clientId: process.env.GOOGLE_CLIENT_ID as string, 
-            clientSecret: process.env.GOOGLE_CLIENT_SECRET as string, 
+            clientId: process.env.BETTER_AUTH_GOOGLE_CLIENT_ID as string,
+            clientSecret: process.env.BETTER_AUTH_GOOGLE_CLIENT_SECRET as string,
         }, 
     },
-    plugins:[
-      admin(),
-    ],
+    plugins: [admin({ defaultRole: "customer" })],
   database: mongodbAdapter(db, {
     client,
   }),

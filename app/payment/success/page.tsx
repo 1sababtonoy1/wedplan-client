@@ -170,7 +170,7 @@ function PaymentSuccessContent() {
             </h1>
             <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
               {errorMsg ||
-                "Missing Stripe checkout session ID. Subscriptions are activated only after server webhook verification."}
+                "Missing Stripe checkout session ID. Subscriptions are activated only after server-side Stripe verification."}
             </p>
             <Link href="/dashboard/vendor/subscription" className="mt-6">
               <Button className="bg-[#881c36] text-white hover:bg-[#72162c]">
@@ -185,10 +185,53 @@ function PaymentSuccessContent() {
 
   const isCompleted =
     txStatus?.status === "completed" &&
-    txStatus?.verifiedByWebhook &&
+    (txStatus?.verifiedByWebhook || txStatus?.verifiedByStripeApi) &&
     txStatus?.isPremiumActive
 
+  const isTerminalFailure =
+    txStatus?.status === "expired" ||
+    txStatus?.status === "cancelled" ||
+    txStatus?.status === "failed"
+
   if (!isCompleted) {
+    if (isTerminalFailure) {
+      return (
+        <div className="mx-auto max-w-md px-4 py-16">
+          <Card className="rounded-2xl border-border/70 shadow-xs">
+            <CardContent className="space-y-5 p-8 text-center">
+              <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-red-50 text-red-600">
+                <XCircle className="size-6" />
+              </div>
+              <div className="space-y-1.5">
+                <h1 className="font-serif text-2xl font-bold text-foreground">
+                  Checkout {txStatus.status === "expired" ? "Expired" : "Not Completed"}
+                </h1>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Stripe reports this checkout session was not paid. No Premium
+                  access was activated.
+                </p>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <Link href="/dashboard/vendor/subscription" className="block">
+                  <Button type="button" variant="outline" className="w-full">
+                    View Subscription
+                  </Button>
+                </Link>
+                <Link href="/payment" className="block">
+                  <Button
+                    type="button"
+                    className="w-full bg-[#881c36] text-white hover:bg-[#72162c]"
+                  >
+                    Try Again
+                  </Button>
+                </Link>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )
+    }
+
     return (
       <div className="mx-auto max-w-md px-4 py-16">
         <Card className="rounded-2xl border-border/70 shadow-xs">
@@ -201,8 +244,8 @@ function PaymentSuccessContent() {
                 Confirming Stripe Payment...
               </h1>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                We are waiting for Stripe&apos;s verified webhook confirmation
-                before activating Premium access.
+                We are waiting for Stripe&apos;s verified payment confirmation
+                before showing your Premium access.
               </p>
             </div>
 

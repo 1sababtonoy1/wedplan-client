@@ -68,7 +68,10 @@ async function fetchPaymentApi(
       ? await runProtectedFetch(expressPath)
       : await runProtectedMutation(expressPath, method, data)
 
-    if (response.status === 404 && !expressPath.startsWith("/payments/status/")) {
+    if (
+      response.status === 401 ||
+      (response.status === 404 && !expressPath.startsWith("/payments/status/"))
+    ) {
       return await fetch(nextFallbackPath, init)
     }
 
@@ -173,8 +176,7 @@ export async function getCheckoutSessionStatus(
     | (CheckoutSessionStatusResponse & { message?: string; error?: string })
     | null
 
-  // If the remote Express backend failed (e.g. cross-origin cookie 401/404) or still reports
-  // "pending" / not yet Premium, verify directly through our same-origin Next.js route.
+
   if (
     !response.ok ||
     !result ||

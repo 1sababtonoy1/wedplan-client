@@ -40,7 +40,6 @@ export async function GET(request: Request) {
     } else if (vendorId) {
       query.vendorId = vendorId
     } else {
-      // Public listing: only approved and active services
       query.status = "approved"
       query.isActive = { $ne: false }
     }

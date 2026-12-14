@@ -350,6 +350,8 @@ function BrowseServicesContent() {
                         <img
                           src={coverImage}
                           alt={service.name}
+                          loading="lazy"
+                          decoding="async"
                           className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                         />
                       ) : (

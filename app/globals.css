@@ -487,8 +487,9 @@
 .social-links a:hover { border-color: var(--wine); color: var(--wine); }
 .footer-bottom { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding-top: 18px; color: var(--muted-wine); font-size: 0.8rem; }
 
-.reveal-up { animation: rise-in 0.65s both; }
-.delay-1 { animation-delay: 0.14s; }
+.reveal-up { animation: rise-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; will-change: transform, opacity; }
+.delay-1 { animation-delay: 0.08s; }
+.home-section:not(#featured-services) { content-visibility: auto; contain-intrinsic-size: 0 520px; }
 @keyframes rise-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes shimmer { to { background-position-x: -200%; } }
 @media (max-width: 900px) {
@@ -599,5 +600,11 @@
     }
   html {
     @apply font-sans;
+    scroll-behavior: smooth;
     }
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
 }

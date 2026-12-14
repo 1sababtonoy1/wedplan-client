@@ -19,7 +19,6 @@ export async function POST() {
       ],
       mode: 'payment',
       success_url: `${origin}/success?session_id={CHECKOUT_SESSION_ID}`,
-      // Provide a name (for example, hosted_web_0001) to label this Checkout integration and measure its conversion independently
       integration_identifier: '{{INTEGRATION_ID}}',
     });
     return NextResponse.redirect(session.url as string, 303)

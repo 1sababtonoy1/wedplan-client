@@ -212,59 +212,81 @@ export function Navbar() {
             /* Authenticated: User Profile Dropdown */
             <DropdownMenu>
               <DropdownMenuTrigger
-                className="group flex items-center gap-2 rounded-full border border-border/70 bg-background/60 py-1 pl-1 pr-3 text-sm font-medium transition-all duration-150 hover:bg-accent/60 hover:border-border hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                className="group flex items-center gap-2.5 rounded-full border border-border/80 bg-card/85 py-1 pl-1 pr-3 text-left text-sm shadow-xs transition-all duration-150 hover:border-border hover:bg-accent/70 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                 aria-label="Open user menu"
               >
-                <Avatar size="sm" className="ring-1 ring-border/80">
-                  <AvatarImage
-                    src={user?.image || undefined}
-                    alt={user?.name || "User avatar"}
-                  />
-                  <AvatarFallback className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 font-semibold text-xs">
-                    {userInitials}
-                  </AvatarFallback>
-                </Avatar>
-                <span className="max-w-[120px] truncate text-foreground font-medium text-xs sm:text-sm">
-                  {user?.name || "My Account"}
-                </span>
-                <span
-                  className={cn(
-                    "rounded-full border px-2 py-0.5 text-[10px] font-semibold leading-none",
-                    roleBadge.className
+                <div className="relative shrink-0">
+                  <Avatar
+                    size="sm"
+                    className={cn(
+                      "size-8 ring-2",
+                      isPremiumVendor
+                        ? "ring-amber-400/80 dark:ring-amber-500/70"
+                        : "ring-border"
+                    )}
+                  >
+                    <AvatarImage
+                      src={user?.image || undefined}
+                      alt={user?.name || "User avatar"}
+                    />
+                    <AvatarFallback className="bg-[#881c36]/10 text-xs font-semibold text-[#881c36] dark:bg-rose-950 dark:text-rose-200">
+                      {userInitials}
+                    </AvatarFallback>
+                  </Avatar>
+                  {isPremiumVendor && (
+                    <span
+                      title="Premium Vendor"
+                      className="absolute -right-0.5 -bottom-0.5 flex size-3.5 items-center justify-center rounded-full bg-amber-400 text-amber-950 ring-2 ring-background"
+                    >
+                      <Crown className="size-2 stroke-[2.5]" />
+                    </span>
                   )}
-                >
-                  {roleBadge.label}
-                </span>
-                {isPremiumVendor && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold leading-none text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-                    <Crown className="size-2.5 text-amber-600" />
-                    Premium
+                </div>
+
+                <div className="flex max-w-[140px] flex-col leading-tight">
+                  <span className="truncate text-xs font-semibold text-foreground">
+                    {user?.name || "My Account"}
                   </span>
-                )}
-                <ChevronDown className="size-3.5 text-muted-foreground transition-transform duration-200 group-data-[popup-open]:rotate-180" />
+                  <span className="mt-0.5 truncate text-[10px] font-medium text-muted-foreground">
+                    {isPremiumVendor ? "Premium Vendor" : roleBadge.label}
+                  </span>
+                </div>
+
+                <ChevronDown className="ml-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform duration-200 group-data-[popup-open]:rotate-180" />
               </DropdownMenuTrigger>
 
               <DropdownMenuContent
                 align="end"
                 sideOffset={8}
-                className="w-60 p-1.5 shadow-lg border border-border/70 rounded-xl"
+                className="w-64 rounded-xl border border-border/80 p-1.5 shadow-lg"
               >
                 {/* User Info Header */}
-                <div className="flex items-center gap-2.5 px-2.5 py-2.5">
-                  <Avatar size="default" className="ring-1 ring-border">
+                <div className="flex items-center gap-3 rounded-lg bg-muted/40 px-2.5 py-2.5">
+                  <Avatar
+                    size="default"
+                    className={cn(
+                      "size-9 ring-2",
+                      isPremiumVendor
+                        ? "ring-amber-400/80 dark:ring-amber-500/70"
+                        : "ring-border"
+                    )}
+                  >
                     <AvatarImage
                       src={user?.image || undefined}
                       alt={user?.name || "User avatar"}
                     />
-                    <AvatarFallback className="bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 font-semibold text-sm">
+                    <AvatarFallback className="bg-[#881c36]/10 text-sm font-semibold text-[#881c36] dark:bg-rose-950 dark:text-rose-200">
                       {userInitials}
                     </AvatarFallback>
                   </Avatar>
-                  <div className="flex flex-col space-y-0.5 overflow-hidden">
-                    <div className="flex items-center gap-1.5">
-                      <p className="text-sm font-semibold text-foreground truncate">
-                        {user?.name || "User"}
-                      </p>
+                  <div className="flex min-w-0 flex-col space-y-0.5">
+                    <p className="truncate text-sm font-semibold text-foreground">
+                      {user?.name || "User"}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {user?.email || ""}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1 pt-0.5">
                       <span
                         className={cn(
                           "shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold leading-none",
@@ -273,10 +295,13 @@ export function Navbar() {
                       >
                         {roleBadge.label}
                       </span>
+                      {isPremiumVendor && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                          <Crown className="size-2.5 text-amber-600" />
+                          Premium
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-muted-foreground truncate">
-                      {user?.email || ""}
-                    </p>
                   </div>
                 </div>
 

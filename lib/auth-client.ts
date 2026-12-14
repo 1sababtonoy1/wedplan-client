@@ -4,8 +4,11 @@ import type { auth } from "@/lib/auth"
 import {adminClient} from "better-auth/client/plugins"
 
 export const authClient = createAuthClient({
-  /** The base URL of the server (optional if you're using the same domain) */
-  baseURL: process.env.NEXT_PUBLIC_BETTER_AUTH_URL || process.env.BETTER_AUTH_URL,
+  /** Always use the active browser origin so Vercel deployments never call localhost */
+  baseURL:
+    typeof window !== "undefined"
+      ? window.location.origin
+      : process.env.NEXT_PUBLIC_BETTER_AUTH_URL || process.env.BETTER_AUTH_URL,
   plugins: [inferAdditionalFields<typeof auth>(), adminClient()],
 })
 

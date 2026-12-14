@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Building2, Camera, Heart, Loader2, Lock, Mail, User, X } from "lucide-react"
+import { Building2, Camera, Eye, EyeOff, Heart, Loader2, Lock, Mail, User, X } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { authClient } from "@/lib/auth-client"
@@ -38,6 +38,7 @@ export default function SignUpPage() {
   const [businessName, setBusinessName] = React.useState("")
   const [email, setEmail] = React.useState("")
   const [password, setPassword] = React.useState("")
+  const [showPassword, setShowPassword] = React.useState(false)
   const [loading, setLoading] = React.useState(false)
   const [socialLoading, setSocialLoading] = React.useState(false)
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null)
@@ -171,10 +172,14 @@ export default function SignUpPage() {
     setErrorMsg(null)
     setSocialLoading(true)
     try {
-      await authClient.signIn.social({
+      const { error } = await authClient.signIn.social({
         provider: "google",
         callbackURL: "/",
       })
+      if (error) {
+        setErrorMsg(error.message || "Failed to continue with Google.")
+        setSocialLoading(false)
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : "Failed to continue with Google."
@@ -400,15 +405,27 @@ export default function SignUpPage() {
                 id="password"
                 name="password"
                 autoComplete="new-password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
                 minLength={6}
                 maxLength={128}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Min 6 chars, 1 uppercase & 1 lowercase"
-                className="w-full rounded-lg border border-border/80 bg-background py-2 pl-9 pr-3 text-sm placeholder:text-muted-foreground/60 focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/50"
+                className="w-full rounded-lg border border-border/80 bg-background py-2 pl-9 pr-10 text-sm placeholder:text-muted-foreground/60 focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/50"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                {showPassword ? (
+                  <EyeOff className="size-4" />
+                ) : (
+                  <Eye className="size-4" />
+                )}
+              </button>
             </div>
             <p className="mt-1.5 text-[11px] text-muted-foreground">
               Must be at least 6 characters with 1 uppercase and 1 lowercase letter.

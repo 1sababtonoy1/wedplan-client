@@ -35,7 +35,6 @@ export async function GET(request: Request) {
         vendorJobConditions.push({ vendorId })
       }
 
-      // Find services owned by this vendor so legacy bookings matched by serviceId are also included
       const vendorJobs = await db
         .collection("jobs")
         .find({ $or: vendorJobConditions }, { projection: { _id: 1 } })

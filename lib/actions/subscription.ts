@@ -172,15 +172,15 @@ export async function getCheckoutSessionStatus(
   const result = (await response.json().catch(() => null)) as
     | (CheckoutSessionStatusResponse & { message?: string; error?: string })
     | null
-  if (!response.ok) {
-    throw new Error(
-      result?.message || result?.error || "Failed to verify checkout status."
-    )
-  }
 
-  // If the remote Express backend still reports "pending" (e.g. webhook hasn't arrived on localhost),
-  // verify directly against Stripe through our Next.js server route and reconcile MongoDB.
-  if (result && (result.status === "pending" || !result.isPremiumActive)) {
+  // If the remote Express backend failed (e.g. cross-origin cookie 401/404) or still reports
+  // "pending" / not yet Premium, verify directly through our same-origin Next.js route.
+  if (
+    !response.ok ||
+    !result ||
+    result.status === "pending" ||
+    !result.isPremiumActive
+  ) {
     const localVerify = await fetch(nextPath, { cache: "no-store" }).catch(
       () => null
     )
@@ -189,6 +189,19 @@ export async function getCheckoutSessionStatus(
         .json()
         .catch(() => null)) as CheckoutSessionStatusResponse | null
       if (verified) return verified
+    }
+
+    if (!response.ok) {
+      const localErr = localVerify
+        ? await localVerify.json().catch(() => null)
+        : null
+      throw new Error(
+        localErr?.message ||
+          localErr?.error ||
+          result?.message ||
+          result?.error ||
+          "Failed to verify checkout status."
+      )
     }
   }
 

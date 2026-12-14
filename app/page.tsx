@@ -3,7 +3,7 @@
 import * as React from "react"
 import Link from "next/link"
 import {
-  ArrowRight, BadgeCheck, Camera, CheckCircle2, Flower2, Heart, Mail,
+  ArrowRight, BadgeCheck, Camera, CheckCircle2, Flower2, Heart,
   MapPin, Quote, Search, ShieldCheck, Sparkles, Utensils, WandSparkles,
 } from "lucide-react"
 import { getJobsPaginated, type JobRecord } from "@/lib/actions/jobs"
@@ -91,7 +91,6 @@ export default function HomePage() {
 
       <section className="home-section stories-section"><div className="home-wrap"><div className="section-heading centered-heading"><label>LOVE NOTES</label><h2>Stories From Happy Couples</h2></div><div className="story-grid">{stories.map(([quote, name, place]) => <article className="story-card" key={name}><Quote className="quote-mark" size={27} /><p>“{quote}”</p><div><b>{name}</b><span>{place}</span></div></article>)}</div></div></section>
 
-      <footer className="home-footer"><div className="home-wrap"><div className="footer-grid"><div className="footer-brand"><Link href="/" className="footer-logo"><span><Heart fill="currentColor" size={21} /></span> WedPlan</Link><p>Curating extraordinary wedding venues, photographers, florists, caterers, and bridal stylists so couples can plan their celebration with confidence.</p></div><div><h3>Navigation</h3><Link href="/">Home</Link><Link href="/services">Browse Services</Link><Link href="/sign-in">Sign In</Link><Link href="/sign-up">Create Account</Link><Link href="/dashboard">Dashboard</Link></div><div><h3>Categories</h3>{categories.map(({ name }) => <Link key={name} href={`/services?category=${encodeURIComponent(name)}`}>{name}</Link>)}</div><div><h3>Contact & Connect</h3><a href="mailto:concierge@wedplan.com"><Mail size={17} /> concierge@wedplan.com</a><p className="social-links"><a href="https://instagram.com">Instagram</a><a href="https://pinterest.com">Pinterest</a><a href="https://facebook.com">Facebook</a></p></div></div><div className="footer-bottom"><span>© {new Date().getFullYear()} WedPlan Wedding Planning Platform. All rights reserved.</span><span>Made for couples and wedding artisans.</span></div></div></footer>
     </div>
   )
 }
